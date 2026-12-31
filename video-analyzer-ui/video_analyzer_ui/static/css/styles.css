@@ -234,6 +234,34 @@ button {
     word-break: break-word;
 }
 
+/* Results */
+.results {
+    margin-top: 1.5rem;
+}
+
+.results h3 {
+    margin: 1rem 0 0.5rem;
+}
+
+.results-text {
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.results-notice {
+    color: var(--danger-color);
+}
+
+.results details {
+    border-top: 1px solid var(--border-color);
+    padding: 0.5rem 0;
+}
+
+.results summary {
+    cursor: pointer;
+    font-weight: 500;
+}
+
 .output-actions {
     display: flex;
     gap: 1rem;

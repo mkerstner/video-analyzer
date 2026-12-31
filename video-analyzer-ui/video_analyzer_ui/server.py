@@ -156,8 +156,7 @@ class VideoAnalyzerUI:
                 generate_output(),
                 mimetype='text/event-stream',
                 headers={
-                    'Cache-Control': 'no-cache',
-                    'Connection': 'keep-alive'
+                    'Cache-Control': 'no-cache'
                 }
             )
             

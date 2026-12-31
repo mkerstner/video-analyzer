@@ -15,6 +15,11 @@ const newAnalysis = document.getElementById('newAnalysis');
 const clientSelect = document.getElementById('client');
 const ollamaSettings = document.getElementById('ollamaSettings');
 const openaiSettings = document.getElementById('openaiSettings');
+const results = document.getElementById('results');
+const resultsNotice = document.getElementById('resultsNotice');
+const resultDescription = document.getElementById('resultDescription');
+const resultTranscript = document.getElementById('resultTranscript');
+const resultFrames = document.getElementById('resultFrames');
 
 // Event Listeners
 dropZone.addEventListener('click', () => fileInput.click());
@@ -140,6 +145,7 @@ async function handleAnalysis(e) {
             outputEventSource.close();
             document.querySelector('.output-actions').style.display = 'flex';
             downloadResults.style.display = 'inline-block';
+            showAnalysisResults();
         } else if (event.data.includes('Analysis failed')) {
             outputEventSource.close();
             outputText.textContent += '\nAnalysis failed. Please check the output above for errors.\n';
@@ -175,6 +181,7 @@ function showConfigSection() {
 function showOutputSection() {
     configSection.style.display = 'none';
     outputSection.style.display = 'block';
+    results.style.display = 'none';
     document.querySelector('.output-actions').style.display = 'none';
 }
 
@@ -208,6 +215,51 @@ function updateCommandPreview() {
 }
 
 // Results Handling
+async function showAnalysisResults() {
+    const session = currentSession;
+    try {
+        const response = await fetch(`/results/${session}`);
+        const data = await response.json();
+        if (!response.ok) {
+            throw new Error(data.error || 'Failed to fetch results');
+        }
+        // The user may have started a new analysis in the meantime
+        if (session !== currentSession) return;
+        renderResults(data);
+    } catch (error) {
+        outputText.textContent += `\nError showing results: ${error.message}\n`;
+        console.error('Results error:', error);
+    }
+}
+
+// Model output is only ever inserted as text, never as HTML
+function renderResults(data) {
+    const frames = data.frame_analyses || [];
+    
+    resultsNotice.textContent = frames.length === 0
+        ? 'No key frames were extracted, so this description is not based on the video images.'
+        : '';
+    resultDescription.textContent = data.video_description?.response?.trim() || 'No description generated';
+    resultTranscript.textContent = data.transcript?.text?.trim() || 'No transcript available';
+    
+    resultFrames.replaceChildren(...frames.map((frame, index) => {
+        const details = document.createElement('details');
+        const summary = document.createElement('summary');
+        summary.textContent = `Frame ${index + 1}`;
+        const text = document.createElement('p');
+        text.className = 'results-text';
+        text.textContent = frame.response?.trim() || 'No analysis available';
+        details.append(summary, text);
+        return details;
+    }));
+    if (frames.length === 0) {
+        resultFrames.textContent = 'No frames analyzed';
+    }
+    
+    results.style.display = 'block';
+    results.scrollIntoView({ behavior: 'smooth' });
+}
+
 async function downloadAnalysisResults() {
     if (!currentSession) return;
     
