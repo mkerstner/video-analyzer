@@ -2,9 +2,11 @@
 import argparse
 import logging
 import os
+import queue
 import subprocess
 import sys
 import tempfile
+import threading
 import uuid
 from pathlib import Path
 from flask import Flask, render_template, request, jsonify, send_file, Response
@@ -12,6 +14,10 @@ from werkzeug.utils import secure_filename
 
 # Initialize logger
 logger = logging.getLogger(__name__)
+
+# Analyzing a frame can take minutes without any output. Browsers and proxies drop
+# connections that stay silent for too long.
+KEEP_ALIVE_SECONDS = 15
 
 class VideoAnalyzerUI:
     def __init__(self, host='localhost', port=5000, dev_mode=False):
@@ -134,7 +140,25 @@ class VideoAnalyzerUI:
                         bufsize=1
                     )
                     
-                    for line in process.stdout:
+                    # Read in a thread, so that waiting for output can time out
+                    lines = queue.Queue()
+                    
+                    def read_output():
+                        for line in process.stdout:
+                            lines.put(line)
+                        lines.put(None)
+                        
+                    threading.Thread(target=read_output, daemon=True).start()
+                    
+                    while True:
+                        try:
+                            line = lines.get(timeout=KEEP_ALIVE_SECONDS)
+                        except queue.Empty:
+                            # Lines starting with a colon are ignored by the browser
+                            yield ": keep-alive\n\n"
+                            continue
+                        if line is None:
+                            break
                         line = line.strip()
                         if line:  # Only send non-empty lines
                             logger.debug(f"Output: {line}")
