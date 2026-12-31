@@ -24,6 +24,7 @@
       - Uses OpenCV's absdiff to calculate absolute difference
       - Compares against FRAME_DIFFERENCE_THRESHOLD (default 10.0)
       - Stores frame number, image data, and difference score
+      - If no frame exceeds the threshold (e.g. mostly still videos), falls back to the most distinct frames, at most MAX_FALLBACK_FRAMES (default 5)
 
    4. Final Selection Process
       - Selects frames with highest difference scores

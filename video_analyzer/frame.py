@@ -3,6 +3,7 @@ from pathlib import Path
 from typing import List, Optional
 import cv2
 import numpy as np
+import heapq
 import logging
 
 logger = logging.getLogger(__name__)
@@ -17,6 +18,8 @@ class Frame:
 class VideoProcessor:
     # Class constants
     FRAME_DIFFERENCE_THRESHOLD = 10.0
+    # Frames to use when none exceeds the threshold, e.g. in mostly still videos
+    MAX_FALLBACK_FRAMES = 5
     
     def __init__(self, video_path: Path, output_dir: Path, model: str):
         self.video_path = video_path
@@ -74,6 +77,9 @@ class VideoProcessor:
         sample_interval = max(1, total_frames // (target_frames * 2))
         
         frame_candidates = []
+        # Min-heap of the most distinct frames below the threshold
+        fallback_candidates = []
+        max_fallback_frames = min(target_frames, self.MAX_FALLBACK_FRAMES)
         prev_frame = None
         frame_count = 0
         
@@ -86,11 +92,20 @@ class VideoProcessor:
                 score = self._calculate_frame_difference(frame, prev_frame)
                 if score > self.FRAME_DIFFERENCE_THRESHOLD:
                     frame_candidates.append((frame_count, frame, score))
+                elif not frame_candidates:
+                    # frame_count is unique, so the frames themselves are never compared
+                    heapq.heappush(fallback_candidates, (score, -frame_count, frame))
+                    if len(fallback_candidates) > max_fallback_frames:
+                        heapq.heappop(fallback_candidates)
                 prev_frame = frame.copy()
                 
             frame_count += 1
             
         cap.release()
+        
+        if not frame_candidates and fallback_candidates:
+            logger.info("No frame exceeded the difference threshold, using the most distinct frames instead")
+            frame_candidates = [(-number, frame, score) for score, number, frame in fallback_candidates]
         
         # Select the most significant frames by score, then restore chronological order
         selected_candidates = sorted(frame_candidates, key=lambda x: x[2], reverse=True)[:target_frames]
