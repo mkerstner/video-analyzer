@@ -13,6 +13,7 @@ let selection = [];         // {file, name} chosen, but not yet added to the que
 let uploads = [];           // {file, name, options, row} waiting for or in transfer
 let uploading = false;
 let jobs = [];
+let jobsVersion = 0;        // changes when a job is added without asking the server for the list
 const jobRows = new Map();  // job id -> row
 
 // DOM Elements
@@ -214,8 +215,9 @@ async function processUploads() {
     uploading = true;
     while (uploads.length > 0) {
         const upload = uploads[0];
+        let job;
         try {
-            await sendUpload(upload);
+            job = await sendUpload(upload);
             upload.row.remove();
         } catch (error) {
             upload.status.textContent = `Upload failed: ${error.message}`;
@@ -232,6 +234,7 @@ async function processUploads() {
             );
         }
         uploads = uploads.filter(other => other !== upload);
+        if (job) addJob(job);
         await refreshJobs();
     }
     uploading = false;
@@ -254,7 +257,7 @@ function sendUpload(upload) {
         };
         xhr.onload = () => {
             if (xhr.status === 201) {
-                resolve();
+                resolve(JSON.parse(xhr.responseText));
                 return;
             }
             let message = `status ${xhr.status}`;
@@ -273,14 +276,29 @@ function sendUpload(upload) {
 }
 
 // Queue
+function addJob(job) {
+    // Shown right away, so that the row does not disappear until the next update
+    jobsVersion++;
+    if (!jobs.some(other => other.id === job.id)) jobs.push(job);
+    renderJobs();
+}
+
 async function refreshJobs() {
+    const version = jobsVersion;
     try {
-        jobs = await (await request('/jobs')).json();
+        const current = await (await request('/jobs')).json();
+        // The list may have been created before the new job was added
+        if (version !== jobsVersion) return refreshJobs();
+        jobs = current;
         $('connectionNotice').textContent = '';
     } catch (error) {
         $('connectionNotice').textContent = 'The server cannot be reached. Trying again…';
         return;
     }
+    renderJobs();
+}
+
+function renderJobs() {
     const ids = new Set(jobs.map(job => job.id));
     for (const [id, row] of jobRows) {
         if (!ids.has(id)) {
@@ -305,11 +323,11 @@ async function poll() {
 }
 
 function updateQueueSummary() {
-    const counts = Object.keys(STATUS_LABELS)
+    const counts = ['done', 'failed', 'cancelled', 'running', 'waiting']
         .map(status => [STATUS_LABELS[status].toLowerCase(), jobs.filter(job => job.status === status).length])
         .filter(([, count]) => count > 0)
         .map(([label, count]) => `${count} ${label}`);
-    if (uploads.length > 0) counts.unshift(`${uploads.length} uploading`);
+    if (uploads.length > 0) counts.push(`${uploads.length} uploading`);
     $('queueSummary').textContent = counts.join(', ');
     $('emptyQueue').hidden = jobs.length > 0 || $('uploadList').children.length > 0;
     $('downloadAll').hidden = !jobs.some(job => job.has_results);
