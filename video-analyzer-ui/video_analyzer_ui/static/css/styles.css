@@ -133,6 +133,7 @@ fieldset {
 
 .checkbox {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 0.5rem;
 }
@@ -143,6 +144,13 @@ fieldset {
 
 .checkbox label {
     margin: 0;
+}
+
+.form-hint {
+    flex-basis: 100%;
+    margin-top: 0.25rem;
+    color: var(--text-muted);
+    font-size: 0.875rem;
 }
 
 /* Command Preview */

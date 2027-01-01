@@ -44,92 +44,106 @@
                     <!-- Client Configuration -->
                     <div class="form-group">
                         <label for="client">Client:</label>
-                        <select id="client" name="client">
+                        <select id="client" aria-describedby="client-hint" name="client">
                             <option value="ollama">Ollama (Local)</option>
                             <option value="openai_api">OpenAI API</option>
                         </select>
+                        <p class="form-hint" id="client-hint">Where the vision model runs. With OpenAI API, the video images and the transcript are sent to that service.</p>
                     </div>
 
                     <!-- Client-specific settings -->
                     <div id="ollamaSettings">
                         <div class="form-group">
                             <label for="ollama-url">Ollama URL:</label>
-                            <input type="text" id="ollama-url" name="ollama-url" value="{{ ollama_url }}">
+                            <input type="text" id="ollama-url" aria-describedby="ollama-url-hint" name="ollama-url" value="{{ ollama_url }}">
+                            <p class="form-hint" id="ollama-url-hint">Address of the Ollama server that runs the vision model.</p>
                         </div>
                     </div>
 
                     <div id="openaiSettings" style="display: none;">
                         <div class="form-group">
                             <label for="api-key">API Key: *</label>
-                            <input type="password" id="api-key" name="api-key">
+                            <input type="password" id="api-key" aria-describedby="api-key-hint" name="api-key">
+                            <p class="form-hint" id="api-key-hint">Only kept until the server restarts. Videos still waiting then have to be added again.</p>
                         </div>
                         <div class="form-group">
                             <label for="api-url">API URL: *</label>
-                            <input type="text" id="api-url" name="api-url" placeholder="https://openrouter.ai/api/v1">
+                            <input type="text" id="api-url" aria-describedby="api-url-hint" name="api-url" placeholder="https://openrouter.ai/api/v1">
+                            <p class="form-hint" id="api-url-hint">Address of any OpenAI-compatible API.</p>
                         </div>
                     </div>
 
                     <!-- Model Configuration -->
                     <div class="form-group">
                         <label for="model">Vision Model:</label>
-                        <input type="text" id="model" name="model" value="{{ vision_model }}" placeholder="llama3.2-vision">
+                        <input type="text" id="model" aria-describedby="model-hint" name="model" value="{{ vision_model }}" placeholder="llama3.2-vision">
+                        <p class="form-hint" id="model-hint">Has to support images. With Ollama, it must already be downloaded.</p>
                     </div>
 
                     <!-- Processing Options -->
                     <div class="form-group">
                         <label for="duration">Duration (seconds):</label>
-                        <input type="number" id="duration" name="duration" min="1">
+                        <input type="number" id="duration" aria-describedby="duration-hint" name="duration" min="1">
+                        <p class="form-hint" id="duration-hint">Only analyzes the images from this many seconds at the start. The audio is still transcribed in full. Leave empty for the whole video.</p>
                     </div>
 
                     <div class="form-group">
                         <label for="max-frames">Max Frames:</label>
-                        <input type="number" id="max-frames" name="max-frames" min="1">
+                        <input type="number" id="max-frames" aria-describedby="max-frames-hint" name="max-frames" min="1">
+                        <p class="form-hint" id="max-frames-hint">Fewer frames are faster, but can miss things that only appear briefly. Leave empty for up to 60 per minute. Videos with little movement always use 5 at most.</p>
                     </div>
 
                     <div class="form-group checkbox">
-                        <input type="checkbox" id="skip-audio" name="skip-audio">
-                        <label for="skip-audio">Skip Audio (analyze video images only)</label>
+                        <input type="checkbox" id="skip-audio" aria-describedby="skip-audio-hint" name="skip-audio">
+                        <label for="skip-audio">Skip Audio</label>
+                        <p class="form-hint" id="skip-audio-hint">Only analyzes the video images, without a transcript.</p>
                     </div>
 
                     <fieldset id="audioSettings">
                     <div class="form-group">
                         <label for="whisper-model">Whisper Model:</label>
-                        <select id="whisper-model" name="whisper-model">
+                        <select id="whisper-model" aria-describedby="whisper-model-hint" name="whisper-model">
                             {% for size in ["tiny", "base", "small", "medium", "large"] %}
                             <option value="{{ size }}"{% if size == whisper_model %} selected{% endif %}>{{ size|capitalize }}</option>
                             {% endfor %}
                         </select>
+                        <p class="form-hint" id="whisper-model-hint">Transcribes the audio. Larger models are more accurate, but slower. With Docker, only the preselected size is downloaded.</p>
                     </div>
 
                     <div class="form-group">
                         <label for="language">Language:</label>
-                        <input type="text" id="language" name="language" placeholder="Auto-detect">
+                        <input type="text" id="language" aria-describedby="language-hint" name="language" placeholder="Auto-detect">
+                        <p class="form-hint" id="language-hint">Language code of the speech, such as en or de. Leave empty to detect it automatically.</p>
                     </div>
 
                     <div class="form-group">
                         <label for="device">Device:</label>
-                        <select id="device" name="device">
+                        <select id="device" aria-describedby="device-hint" name="device">
                             {% for device in devices %}
                             <option value="{{ device }}">{{ {"cpu": "CPU", "cuda": "CUDA (GPU)"}[device] }}</option>
                             {% endfor %}
                         </select>
+                        <p class="form-hint" id="device-hint">Only used for the transcription. The vision model is not affected.</p>
                     </div>
 
                     </fieldset>
 
                     <div class="form-group">
                         <label for="prompt">Analysis Prompt:</label>
-                        <textarea id="prompt" name="prompt" placeholder="What would you like to know about the video?"></textarea>
+                        <textarea id="prompt" aria-describedby="prompt-hint" name="prompt" placeholder="What would you like to know about the video?"></textarea>
+                        <p class="form-hint" id="prompt-hint">A question or what to focus on. Leave empty for a general description.</p>
                     </div>
 
                     <div class="form-group checkbox">
-                        <input type="checkbox" id="brief" name="brief">
-                        <label for="brief">Brief Answer (only answer the prompt above, faster)</label>
+                        <input type="checkbox" id="brief" aria-describedby="brief-hint" name="brief">
+                        <label for="brief">Brief Answer</label>
+                        <p class="form-hint" id="brief-hint">Only answers the question above in a sentence, which is faster. Less suited for questions about a sequence of events.</p>
                     </div>
 
                     <div class="form-group checkbox">
-                        <input type="checkbox" id="keep-frames" name="keep-frames">
+                        <input type="checkbox" id="keep-frames" aria-describedby="keep-frames-hint" name="keep-frames">
                         <label for="keep-frames">Keep Extracted Frames</label>
+                        <p class="form-hint" id="keep-frames-hint">Keeps the analyzed images and includes them in the ZIP download.</p>
                     </div>
 
                     <!-- Command Preview -->
