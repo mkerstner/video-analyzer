@@ -44,6 +44,7 @@ video-analyzer path/to/video.mp4 --client openai_api --api-key your-key --api-ur
 | `--device` | Select device for Whisper model | cpu | `--device cuda` |
 | `--temperature` | Temperature for LLM generation | 0.2 | `--temperature 0.2` |
 | `--skip-audio` | Analyze only the video images. The audio is not transcribed and Whisper is not loaded. | False | `--skip-audio` |
+| `--brief` | Only answer the question given with `--prompt` in a few words, which is faster than a full description. Frames are judged independently, so leave it out for questions about a sequence of events. | False | `--brief --prompt "Is there a dog?"` |
 
 ### Processing Stages
 The `--start-stage` argument allows you to begin processing from a specific stage:
@@ -98,7 +99,8 @@ The tool uses a cascading configuration system with the following priority:
     "language": null
   },
   "keep_frames": false,
-  "prompt": ""
+  "prompt": "",
+  "brief": false
 }
 ```
 
@@ -136,6 +138,7 @@ The tool uses a cascading configuration system with the following priority:
 #### General Settings
 - `prompt_dir`: Custom prompt directory path
 - `output_dir`: Analysis output directory
+- `brief`: Only answer the question (true is the same as `--brief`)
 - `keep_frames`: Retain extracted frames
 - `prompt`: Custom analysis prompt
 

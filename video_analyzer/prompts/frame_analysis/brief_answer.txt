@@ -1,0 +1,9 @@
+Question about a video: {prompt}
+
+The question was answered separately for single frames of the video, in chronological order:
+
+{FRAME_NOTES}
+
+Transcript of the audio: {TRANSCRIPT}
+
+Combine this into one plain answer to the question for the whole video, in one short sentence. If it is a yes/no question, start with "Yes" or "No". Something that is visible in at least one frame is in the video, even if other frames do not show it. If it is only visible in some frames, mention the time in seconds. Do not mention frames, and do not add an introduction or an explanation.

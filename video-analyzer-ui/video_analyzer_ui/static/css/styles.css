@@ -220,6 +220,12 @@ button {
     word-break: break-word;
 }
 
+.results-question {
+    color: var(--text-muted);
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
 .results-notice {
     color: var(--danger-color);
 }

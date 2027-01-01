@@ -44,6 +44,7 @@ analysisForm.addEventListener('submit', addToQueue);
 analysisForm.addEventListener('input', updateCommandPreview);
 clientSelect.addEventListener('change', toggleClientSettings);
 $('skip-audio').addEventListener('change', toggleAudioSettings);
+$('brief').addEventListener('change', toggleBriefAnswer);
 $('clearSelection').addEventListener('click', clearSelection);
 $('downloadAll').addEventListener('click', () => { window.location.href = '/results.zip'; });
 $('removeFinished').addEventListener('click', removeFinished);
@@ -165,13 +166,18 @@ function toggleAudioSettings() {
     updateCommandPreview();
 }
 
+function toggleBriefAnswer() {
+    // There has to be a question to answer
+    $('prompt').required = $('brief').checked;
+}
+
 function getOptions() {
     return [...new FormData(analysisForm)].filter(([, value]) => value);
 }
 
 function updateCommandPreview() {
     $('commandPreview').textContent = ['video-analyzer <video_path>', ...getOptions().map(([key, value]) => {
-        if (['keep-frames', 'skip-audio'].includes(key)) return `--${key}`;
+        if (['keep-frames', 'skip-audio', 'brief'].includes(key)) return `--${key}`;
         return `--${key} ${key === 'api-key' ? '***' : value}`;
     })].join(' ');
 }
@@ -452,7 +458,10 @@ async function updateResults(row, job) {
 function renderResults(container, data) {
     const frames = data.frame_analyses || [];
     const noTranscript = data.metadata?.audio_enabled === false ? 'Audio was skipped' : 'No transcript available';
-    container.replaceChildren(createElement('h3', '', 'Video Description'));
+    container.replaceChildren(createElement('h3', '', data.metadata?.brief ? 'Answer' : 'Video Description'));
+    if (data.metadata?.prompt) {
+        container.append(createElement('p', 'results-question', data.metadata.prompt));
+    }
     if (frames.length === 0) {
         container.append(createElement('p', 'results-notice',
             'No key frames were extracted, so this description is not based on the video images.'));
@@ -477,6 +486,7 @@ function renderResults(container, data) {
 // Initialize UI
 // Browsers may restore the checkbox when the page is reloaded
 toggleAudioSettings();
+toggleBriefAnswer();
 toggleClientSettings();
 renderSelection();
 poll();

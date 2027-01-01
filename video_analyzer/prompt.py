@@ -36,6 +36,11 @@ class PromptLoader:
             f"Prompt file not found in package directory or user directory ({self.prompt_dir})"
         )
 
+    def get_by_path(self, path: str) -> str:
+        """Load prompt from file by its path within the prompt directory."""
+        with open(self._find_prompt_file(path), encoding="utf-8") as f:
+            return f.read().strip()
+
     def get_by_index(self, index: int) -> str:
         """Load prompt from file by index.
         

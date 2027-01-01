@@ -49,5 +49,6 @@
         "device": "cpu"
     },
     "keep_frames": false,
-    "prompt": ""
+    "prompt": "",
+    "brief": false
 }

@@ -82,6 +82,7 @@ def main():
     parser.add_argument("--device", type=str, default="cpu")
     parser.add_argument("--temperature", type=float, help="Temperature for LLM generation")
     parser.add_argument("--skip-audio", action="store_true", help="Analyze only the video images, without transcribing the audio")
+    parser.add_argument("--brief", action="store_true", help="Only answer the question given with --prompt in a few words")
     args = parser.parse_args()
 
     # Set up logging with specified level
@@ -98,6 +99,9 @@ def main():
     # Load and update configuration
     config = Config(args.config)
     config.update_from_args(args)
+    brief = config.get("brief", False)
+    if brief and not config.get("prompt", "").strip():
+        parser.error("--brief requires a question, set with --prompt")
 
     # Initialize components
     video_path = Path(args.video_path)
@@ -163,7 +167,8 @@ def main():
                 model, 
                 prompt_loader,
                 config.get("clients", {}).get("temperature", 0.2),
-                config.get("prompt", "")
+                config.get("prompt", ""),
+                brief
             )
             frame_analyses = []
             for frame in frames:
@@ -182,6 +187,8 @@ def main():
             "metadata": {
                 "client": config.get("clients", {}).get("default"),
                 "model": model,
+                "prompt": config.get("prompt", ""),
+                "brief": brief,
                 "audio_enabled": audio_enabled,
                 "whisper_model": config.get("audio", {}).get("whisper_model") if audio_enabled else None,
                 "frames_per_minute": config.get("frames", {}).get("per_minute"),

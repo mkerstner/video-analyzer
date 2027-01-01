@@ -98,6 +98,7 @@ video-analyzer-ui --host 0.0.0.0 --port 5000
    - The settings apply to all selected videos
    - Optional parameters can be left empty
    - Skip Audio analyzes only the video images, which also saves the time for the transcription
+   - Brief Answer only answers the question in the prompt instead of describing the video, which is faster
    - The command preview shows what will be executed
 
 3. Add to Queue:

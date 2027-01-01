@@ -8,7 +8,7 @@ from .audio_processor import AudioTranscript
 logger = logging.getLogger(__name__)
 
 class VideoAnalyzer:
-    def __init__(self, client: LLMClient, model: str, prompt_loader: PromptLoader, temperature: float, user_prompt: str = ""):
+    def __init__(self, client: LLMClient, model: str, prompt_loader: PromptLoader, temperature: float, user_prompt: str = "", brief: bool = False):
         """Initialize the VideoAnalyzer.
         
         Args:
@@ -17,12 +17,14 @@ class VideoAnalyzer:
             prompt_loader: Loader for prompt templates
             user_prompt: Optional user question about the video that will be injected into frame analysis
                         and video description prompts using the {prompt} token
+            brief: Only answer the user question in a few words instead of describing the video
         """
         self.client = client
         self.model = model
         self.prompt_loader = prompt_loader
         self.temperature = temperature
         self.user_prompt = user_prompt  # Store user's question about the video
+        self.brief = brief
         self._load_prompts()
         self.previous_analyses = []
         
@@ -34,8 +36,25 @@ class VideoAnalyzer:
         
     def _load_prompts(self):
         """Load prompts from files."""
+        if self.brief:
+            self.frame_prompt = self.prompt_loader.get_by_path("frame_analysis/brief_frame.txt")
+            self.video_prompt = self.prompt_loader.get_by_path("frame_analysis/brief_answer.txt")
+            return
         self.frame_prompt = self.prompt_loader.get_by_index(0)  # Frame Analysis prompt
         self.video_prompt = self.prompt_loader.get_by_index(1)  # Video Reconstruction prompt
+
+    def _build_frame_prompt(self, frame: Frame) -> str:
+        """Fill in the prompt template for a single frame."""
+        if self.brief:
+            # Without the previous analyses, which would take longer to read with every frame
+            prompt = self.frame_prompt.replace("{TIMESTAMP}", f"{frame.timestamp:.2f}")
+            return prompt.replace("{prompt}", self.user_prompt)
+        
+        # Replace {PREVIOUS_FRAMES} token with formatted previous analyses
+        # Replace tokens in the prompt template
+        prompt = self.frame_prompt.replace("{PREVIOUS_FRAMES}", self._format_previous_analyses())
+        prompt = prompt.replace("{prompt}", self._format_user_prompt())
+        return f"{prompt}\nThis is frame {frame.number} captured at {frame.timestamp:.2f} seconds."
 
     def _format_previous_analyses(self) -> str:
         """Format previous frame analyses for inclusion in prompt."""
@@ -54,11 +73,7 @@ class VideoAnalyzer:
 
     def analyze_frame(self, frame: Frame) -> Dict[str, Any]:
         """Analyze a single frame using the LLM."""
-        # Replace {PREVIOUS_FRAMES} token with formatted previous analyses
-        # Replace tokens in the prompt template
-        prompt = self.frame_prompt.replace("{PREVIOUS_FRAMES}", self._format_previous_analyses())
-        prompt = prompt.replace("{prompt}", self._format_user_prompt())
-        prompt = f"{prompt}\nThis is frame {frame.number} captured at {frame.timestamp:.2f} seconds."
+        prompt = self._build_frame_prompt(frame)
         
         try:
             response = self.client.generate(
@@ -66,7 +81,7 @@ class VideoAnalyzer:
                 image_path=str(frame.path),
                 model=self.model,
                 temperature=self.temperature,
-                num_predict=300
+                num_predict=100 if self.brief else 300
             )
             logger.debug(f"Successfully analyzed frame {frame.number}")
             
@@ -86,10 +101,8 @@ class VideoAnalyzer:
         """Reconstruct video description from frame analyses and transcript."""
         frame_notes = []
         for i, (frame, analysis) in enumerate(zip(frames, frame_analyses)):
-            frame_note = (
-                f"Frame {i} ({frame.timestamp:.2f}s):\n"
-                f"{analysis.get('response', 'No analysis available')}"
-            )
+            heading = f"At {frame.timestamp:.2f} seconds:" if self.brief else f"Frame {i} ({frame.timestamp:.2f}s):"
+            frame_note = f"{heading}\n{analysis.get('response', 'No analysis available')}"
             frame_notes.append(frame_note)
         
         analysis_text = "\n\n".join(frame_notes)
@@ -105,17 +118,17 @@ class VideoAnalyzer:
             transcript_text = transcript.text
         
         # Replace tokens in the prompt template
-        prompt = self.video_prompt.replace("{prompt}", self._format_user_prompt())
+        prompt = self.video_prompt.replace("{prompt}", self.user_prompt if self.brief else self._format_user_prompt())
         prompt = prompt.replace("{FRAME_NOTES}", analysis_text)
         prompt = prompt.replace("{FIRST_FRAME}", first_frame_text)
-        prompt = prompt.replace("{TRANSCRIPT}", transcript_text)
+        prompt = prompt.replace("{TRANSCRIPT}", transcript_text or ("not available" if self.brief else ""))
         
         try:
             response = self.client.generate(
                 prompt=prompt,
                 model=self.model,
                 temperature=self.temperature,
-                num_predict=1000
+                num_predict=200 if self.brief else 1000
             )
             logger.info("Successfully reconstructed video description")
             return {k: v for k, v in response.items() if k != "context"}

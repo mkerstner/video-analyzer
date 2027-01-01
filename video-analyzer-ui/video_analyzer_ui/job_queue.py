@@ -27,7 +27,7 @@ VALUE_OPTIONS = (
     "client", "ollama-url", "api-key", "api-url", "model", "duration", "max-frames",
     "whisper-model", "language", "device", "prompt", "temperature", "start-stage", "log-level",
 )
-FLAG_OPTIONS = ("keep-frames", "skip-audio")
+FLAG_OPTIONS = ("keep-frames", "skip-audio", "brief")
 # Kept in memory only, never written to disk or sent to the browser
 SECRET_OPTIONS = ("api-key",)
 
