@@ -127,6 +127,10 @@ textarea {
     resize: vertical;
 }
 
+fieldset {
+    border: none;
+}
+
 .checkbox {
     display: flex;
     align-items: center;

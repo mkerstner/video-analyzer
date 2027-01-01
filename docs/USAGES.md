@@ -43,6 +43,7 @@ video-analyzer path/to/video.mp4 --client openai_api --api-key your-key --api-ur
 | `--language` | Set language for transcription | None (auto-detect) | `--language en` |
 | `--device` | Select device for Whisper model | cpu | `--device cuda` |
 | `--temperature` | Temperature for LLM generation | 0.2 | `--temperature 0.2` |
+| `--skip-audio` | Analyze only the video images. The audio is not transcribed and Whisper is not loaded. | False | `--skip-audio` |
 
 ### Processing Stages
 The `--start-stage` argument allows you to begin processing from a specific stage:
@@ -88,6 +89,7 @@ The tool uses a cascading configuration system with the following priority:
     "narrative": 1024
   },
   "audio": {
+    "enabled": true,
     "sample_rate": 16000,
     "channels": 1,
     "quality_threshold": 0.5,
@@ -123,6 +125,7 @@ The tool uses a cascading configuration system with the following priority:
 - `response_length.narrative`: Max length for enhanced narrative
 
 #### Audio Processing Settings
+- `audio.enabled`: Transcribe the audio (false is the same as `--skip-audio`)
 - `audio.sample_rate`: Audio sample rate in Hz
 - `audio.channels`: Number of audio channels
 - `audio.quality_threshold`: Minimum quality for transcription

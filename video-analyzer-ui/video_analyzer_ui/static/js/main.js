@@ -43,6 +43,7 @@ dropZone.addEventListener('drop', handleDrop);
 analysisForm.addEventListener('submit', addToQueue);
 analysisForm.addEventListener('input', updateCommandPreview);
 clientSelect.addEventListener('change', toggleClientSettings);
+$('skip-audio').addEventListener('change', toggleAudioSettings);
 $('clearSelection').addEventListener('click', clearSelection);
 $('downloadAll').addEventListener('click', () => { window.location.href = '/results.zip'; });
 $('removeFinished').addEventListener('click', removeFinished);
@@ -158,13 +159,19 @@ function toggleClientSettings() {
     updateCommandPreview();
 }
 
+function toggleAudioSettings() {
+    // Disabled fields are not submitted either
+    $('audioSettings').disabled = $('audioSettings').hidden = $('skip-audio').checked;
+    updateCommandPreview();
+}
+
 function getOptions() {
     return [...new FormData(analysisForm)].filter(([, value]) => value);
 }
 
 function updateCommandPreview() {
     $('commandPreview').textContent = ['video-analyzer <video_path>', ...getOptions().map(([key, value]) => {
-        if (key === 'keep-frames') return `--${key}`;
+        if (['keep-frames', 'skip-audio'].includes(key)) return `--${key}`;
         return `--${key} ${key === 'api-key' ? '***' : value}`;
     })].join(' ');
 }
@@ -444,6 +451,7 @@ async function updateResults(row, job) {
 
 function renderResults(container, data) {
     const frames = data.frame_analyses || [];
+    const noTranscript = data.metadata?.audio_enabled === false ? 'Audio was skipped' : 'No transcript available';
     container.replaceChildren(createElement('h3', '', 'Video Description'));
     if (frames.length === 0) {
         container.append(createElement('p', 'results-notice',
@@ -452,7 +460,7 @@ function renderResults(container, data) {
     container.append(
         createElement('p', 'results-text', data.video_description?.response?.trim() || 'No description generated'),
         createElement('h3', '', 'Transcript'),
-        createElement('p', 'results-text', data.transcript?.text?.trim() || 'No transcript available'),
+        createElement('p', 'results-text', data.transcript?.text?.trim() || noTranscript),
         createElement('h3', '', 'Frame Analyses'),
         ...frames.map((frame, index) => {
             const details = createElement('details');
@@ -467,6 +475,8 @@ function renderResults(container, data) {
 }
 
 // Initialize UI
+// Browsers may restore the checkbox when the page is reloaded
+toggleAudioSettings();
 toggleClientSettings();
 renderSelection();
 poll();

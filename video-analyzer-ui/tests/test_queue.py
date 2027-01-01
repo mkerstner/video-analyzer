@@ -83,10 +83,10 @@ def test_runs_in_order_and_continues_after_failures(queue):
 
 
 def test_passes_only_known_options(queue):
-    job = add(queue, "x", **{"model": "m", "prompt": "--help", "keep-frames": "on", "language": "", "evil": "1"})
+    job = add(queue, "x", **{"model": "m", "prompt": "--help", "keep-frames": "on", "skip-audio": "on", "language": "", "evil": "1"})
     wait_for(queue, job.id, "done")
     arguments = json.loads(queue.results_file(job).read_text())["arguments"]
-    assert arguments[2:] == ["--model=m", "--prompt=--help", "--keep-frames"]
+    assert arguments[2:] == ["--model=m", "--prompt=--help", "--keep-frames", "--skip-audio"]
 
 
 def test_cancel_running_then_continue_and_retry(queue):

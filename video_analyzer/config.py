@@ -84,6 +84,9 @@ class Config:
                         self.config["audio"]["language"] = value
                 elif key == "device":
                     self.config["audio"]["device"] = value
+                elif key == "skip_audio":
+                    if value:  # Without the flag, the config file decides
+                        self.config.setdefault("audio", {})["enabled"] = False
                 elif key == "temperature":
                     self.config["clients"]["temperature"] = value
                 elif key not in ["start_stage", "max_frames"]:  # Ignore these as they're command-line only

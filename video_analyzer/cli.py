@@ -81,6 +81,7 @@ def main():
     parser.add_argument("--language", type=str, default=None)
     parser.add_argument("--device", type=str, default="cpu")
     parser.add_argument("--temperature", type=float, help="Temperature for LLM generation")
+    parser.add_argument("--skip-audio", action="store_true", help="Analyze only the video images, without transcribing the audio")
     args = parser.parse_args()
 
     # Set up logging with specified level
@@ -104,6 +105,7 @@ def main():
     client = create_client(config)
     model = get_model(config)
     prompt_loader = PromptLoader(config.get("prompt_dir"), config.get("prompts", []))
+    audio_enabled = config.get("audio", {}).get("enabled", True)
     
     try:
         transcript = None
@@ -113,30 +115,33 @@ def main():
         
         # Stage 1: Frame and Audio Processing
         if args.start_stage <= 1:
-            # Initialize audio processor and extract transcript, the AudioProcessor accept following parameters that can be set in config.json:
-            # language (str): Language code for audio transcription (default: None)
-            # whisper_model (str): Whisper model size or path (default: "medium")
-            # device (str): Device to use for audio processing (default: "cpu")
-            logger.debug("Initializing audio processing...")
-            audio_processor = AudioProcessor(language=config.get("audio", {}).get("language", ""), 
-                                             model_size_or_path=config.get("audio", {}).get("whisper_model", "medium"),
-                                             device=config.get("audio", {}).get("device", "cpu"))
-            
-            logger.info("Extracting audio from video...")
-            try:
-                audio_path = audio_processor.extract_audio(video_path, output_dir)
-            except Exception as e:
-                logger.error(f"Error extracting audio: {e}")
-                audio_path = None
-            
-            if audio_path is None:
-                logger.debug("No audio found in video - skipping transcription")
-                transcript = None
+            if not audio_enabled:
+                logger.info("Skipping audio, analyzing the video images only")
             else:
-                logger.info("Transcribing audio...")
-                transcript = audio_processor.transcribe(audio_path)
-                if transcript is None:
-                    logger.warning("Could not generate reliable transcript. Proceeding with video analysis only.")
+                # Initialize audio processor and extract transcript, the AudioProcessor accept following parameters that can be set in config.json:
+                # language (str): Language code for audio transcription (default: None)
+                # whisper_model (str): Whisper model size or path (default: "medium")
+                # device (str): Device to use for audio processing (default: "cpu")
+                logger.debug("Initializing audio processing...")
+                audio_processor = AudioProcessor(language=config.get("audio", {}).get("language", ""), 
+                                                 model_size_or_path=config.get("audio", {}).get("whisper_model", "medium"),
+                                                 device=config.get("audio", {}).get("device", "cpu"))
+            
+                logger.info("Extracting audio from video...")
+                try:
+                    audio_path = audio_processor.extract_audio(video_path, output_dir)
+                except Exception as e:
+                    logger.error(f"Error extracting audio: {e}")
+                    audio_path = None
+            
+                if audio_path is None:
+                    logger.debug("No audio found in video - skipping transcription")
+                    transcript = None
+                else:
+                    logger.info("Transcribing audio...")
+                    transcript = audio_processor.transcribe(audio_path)
+                    if transcript is None:
+                        logger.warning("Could not generate reliable transcript. Proceeding with video analysis only.")
             
             logger.info(f"Extracting frames from video using model {model}...")
             processor = VideoProcessor(
@@ -177,7 +182,8 @@ def main():
             "metadata": {
                 "client": config.get("clients", {}).get("default"),
                 "model": model,
-                "whisper_model": config.get("audio", {}).get("whisper_model"),
+                "audio_enabled": audio_enabled,
+                "whisper_model": config.get("audio", {}).get("whisper_model") if audio_enabled else None,
                 "frames_per_minute": config.get("frames", {}).get("per_minute"),
                 "duration_processed": config.get("duration"),
                 "frames_extracted": len(frames),

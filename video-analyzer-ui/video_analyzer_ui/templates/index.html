@@ -86,6 +86,12 @@
                         <input type="number" id="max-frames" name="max-frames" min="1">
                     </div>
 
+                    <div class="form-group checkbox">
+                        <input type="checkbox" id="skip-audio" name="skip-audio">
+                        <label for="skip-audio">Skip Audio (analyze video images only)</label>
+                    </div>
+
+                    <fieldset id="audioSettings">
                     <div class="form-group">
                         <label for="whisper-model">Whisper Model:</label>
                         <select id="whisper-model" name="whisper-model">
@@ -108,6 +114,8 @@
                             {% endfor %}
                         </select>
                     </div>
+
+                    </fieldset>
 
                     <div class="form-group">
                         <label for="prompt">Analysis Prompt:</label>

@@ -97,6 +97,7 @@ video-analyzer-ui --host 0.0.0.0 --port 5000
 2. Configure Analysis:
    - The settings apply to all selected videos
    - Optional parameters can be left empty
+   - Skip Audio analyzes only the video images, which also saves the time for the transcription
    - The command preview shows what will be executed
 
 3. Add to Queue:
