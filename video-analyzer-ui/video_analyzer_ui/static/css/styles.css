@@ -55,7 +55,6 @@ section {
     border-radius: 8px;
     padding: 3rem;
     text-align: center;
-    cursor: pointer;
     transition: border-color 0.3s ease;
 }
 
@@ -196,37 +195,6 @@ button {
     position: relative;
 }
 
-.loading {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    text-align: center;
-}
-
-.loading::after {
-    content: '';
-    display: block;
-    width: 40px;
-    height: 40px;
-    margin: 10px auto;
-    border: 4px solid var(--primary-color);
-    border-right-color: transparent;
-    border-radius: 50%;
-    animation: spin 1s linear infinite;
-}
-
-@keyframes spin {
-    from { transform: rotate(0deg); }
-    to { transform: rotate(360deg); }
-}
-
-.loading-text {
-    color: var(--primary-color);
-    font-weight: 500;
-    margin-top: 1rem;
-}
-
 .output-container pre {
     font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
     font-size: 0.875rem;
@@ -268,6 +236,98 @@ button {
     margin-top: 1rem;
 }
 
+/* Selection and Queue */
+.upload-buttons,
+.form-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+}
+
+.upload-buttons {
+    justify-content: center;
+    margin: 1rem 0;
+}
+
+.selected-files {
+    margin: 1rem 0 1.5rem;
+}
+
+.selected-files ul {
+    list-style: none;
+    max-height: 250px;
+    overflow-y: auto;
+}
+
+.selected-files li {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+    padding: 0.25rem 0;
+    overflow-wrap: anywhere;
+}
+
+.small-button {
+    padding: 0.25rem 0.75rem;
+    font-size: 0.875rem;
+}
+
+.queue-header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0 1rem;
+}
+
+.queue {
+    list-style: none;
+}
+
+.job {
+    border-top: 1px solid var(--border-color);
+    padding: 0.75rem 0;
+}
+
+.job-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+}
+
+.job-name {
+    flex: 1 1 200px;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+}
+
+.job-status {
+    color: var(--text-muted);
+}
+
+.job-status.running {
+    color: var(--primary-color);
+}
+
+.job-status.done {
+    color: #1e7e34;
+}
+
+.job-status.failed {
+    color: var(--danger-color);
+}
+
+.job-actions {
+    display: flex;
+    gap: 0.5rem;
+}
+
+.job-details h3 {
+    margin: 1rem 0 0.5rem;
+}
+
 /* Responsive Design */
 @media (max-width: 768px) {
     .container {
@@ -289,6 +349,11 @@ button {
     button {
         width: 100%;
         margin: 0.5rem 0;
+    }
+
+    .small-button {
+        width: auto;
+        margin: 0;
     }
 }
 

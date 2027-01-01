@@ -1,0 +1,178 @@
+"""Tests for the job queue and its HTTP interface, using a fake video-analyzer command."""
+import io
+import json
+import sys
+import time
+import zipfile
+
+import pytest
+
+from video_analyzer_ui import server
+from video_analyzer_ui.job_queue import JobQueue
+
+# The content of the "video" decides what the fake command does
+FAKE_ANALYZER = '''
+import json, pathlib, sys, time
+video = pathlib.Path(sys.argv[1]).read_text()
+output = next(a.split("=", 1)[1] for a in sys.argv if a.startswith("--output="))
+print("start", video, flush=True)
+if video == "slow":
+    time.sleep(60)
+if video == "crash":
+    print("2027-01-01 08:00:00,000 - ERROR - Something broke", flush=True)
+    sys.exit(1)
+description = "Error reconstructing video: no model" if video == "no model" else "About " + video
+pathlib.Path(output).mkdir(parents=True)
+(pathlib.Path(output) / "analysis.json").write_text(json.dumps(
+    {"video_description": {"response": description}, "arguments": sys.argv[2:]}))
+'''
+
+
+@pytest.fixture
+def create_queue(tmp_path):
+    script = tmp_path / "fake_analyzer.py"
+    script.write_text(FAKE_ANALYZER)
+    queues = []
+
+    def create():
+        queue = JobQueue(tmp_path / "data", [sys.executable, str(script)])
+        queues.append(queue)
+        return queue
+
+    yield create
+    for queue in queues:
+        queue.stop()
+
+
+@pytest.fixture
+def queue(create_queue):
+    queue = create_queue()
+    queue.start()
+    return queue
+
+
+@pytest.fixture
+def client(queue):
+    return server.VideoAnalyzerUI(queue=queue).app.test_client()
+
+
+def add(queue, content, name="clip.mp4", **options):
+    return queue.add(name, options, lambda path: path.write_text(content))
+
+
+def wait_for(queue, job_id, *statuses):
+    deadline = time.time() + 15
+    while time.time() < deadline:
+        if queue.get(job_id).status in statuses:
+            return queue.get(job_id)
+        time.sleep(0.02)
+    raise AssertionError(f"Still {queue.get(job_id).status}, expected {statuses}")
+
+
+def upload(client, content, filename, **fields):
+    return client.post("/jobs", data={"video": (io.BytesIO(content.encode()), filename), **fields})
+
+
+def test_runs_in_order_and_continues_after_failures(queue):
+    jobs = [add(queue, content) for content in ("one", "crash", "no model", "two")]
+    wait_for(queue, jobs[-1].id, "done")
+    assert [job.status for job in jobs] == ["done", "failed", "failed", "done"]
+    assert jobs[1].error == "Something broke"
+    assert jobs[2].error == "Error reconstructing video: no model"
+    assert all(a.finished_at <= b.started_at for a, b in zip(jobs, jobs[1:]))
+
+
+def test_passes_only_known_options(queue):
+    job = add(queue, "x", **{"model": "m", "prompt": "--help", "keep-frames": "on", "language": "", "evil": "1"})
+    wait_for(queue, job.id, "done")
+    arguments = json.loads(queue.results_file(job).read_text())["arguments"]
+    assert arguments[2:] == ["--model=m", "--prompt=--help", "--keep-frames"]
+
+
+def test_cancel_running_then_continue_and_retry(queue):
+    slow, waiting, last = add(queue, "slow"), add(queue, "skipped"), add(queue, "last")
+    wait_for(queue, slow.id, "running")
+    queue.cancel(waiting.id)
+    queue.cancel(slow.id)
+    wait_for(queue, last.id, "done")
+    assert (slow.status, waiting.status) == ("cancelled", "cancelled")
+    queue.retry(waiting.id)
+    wait_for(queue, waiting.id, "done")
+
+
+def test_restart_resumes_jobs(create_queue):
+    first = create_queue()
+    first.start()
+    done = add(first, "done")
+    wait_for(first, done.id, "done")
+    interrupted, waiting = add(first, "slow"), add(first, "waiting")
+    wait_for(first, interrupted.id, "running")
+    first.stop()
+    (first.jobs_dir / "incomplete").mkdir()
+    # Lets the interrupted video finish this time
+    (first.jobs_dir / interrupted.id / interrupted.video).write_text("fast")
+
+    second = create_queue()
+    second.start()
+    wait_for(second, waiting.id, "done")
+    assert [(job.id, job.status) for job in second.list()] == [
+        (done.id, "done"), (interrupted.id, "done"), (waiting.id, "done")]
+    assert not (second.jobs_dir / "incomplete").exists()
+
+
+def test_api_key_is_not_stored(create_queue, tmp_path):
+    first = create_queue()
+    job = add(first, "x", **{"client": "openai_api", "api-key": "s3cret"})
+    assert "--api-key=s3cret" in first._build_command(job)
+    assert not any(b"s3cret" in path.read_bytes() for path in (tmp_path / "data").rglob("*") if path.is_file())
+
+    second = create_queue()
+    second.start()
+    assert second.get(job.id).status == "failed"
+    assert "API key" in second.get(job.id).error
+
+
+def test_upload_results_and_removal(client, queue):
+    response = upload(client, "x", "clip.mp4", name="trip/day 1/clip.mp4", **{"api-key": "s3cret"})
+    assert response.status_code == 201
+    assert "s3cret" not in response.text
+    job = response.json
+    assert job["name"] == "trip/day 1/clip.mp4"
+    wait_for(queue, job["id"], "done")
+
+    log = client.get(f"/jobs/{job['id']}/log").json
+    assert log["text"].splitlines() == ["start x"]
+    assert client.get(f"/jobs/{job['id']}/log?offset={log['offset']}").json["text"] == ""
+    assert client.get(f"/jobs/{job['id']}/results").json["video_description"]["response"] == "About x"
+    assert client.get("/jobs").json[0]["has_results"]
+
+    assert client.delete(f"/jobs/{job['id']}").status_code == 204
+    assert client.get("/jobs").json == []
+    assert list(queue.jobs_dir.iterdir()) == []
+
+
+def test_rejects_invalid_requests(client, queue):
+    assert upload(client, "x", "notes.txt").status_code == 400
+    assert client.post("/jobs").status_code == 400
+    assert client.get("/jobs/unknown/log").status_code == 404
+    assert client.get("/results.zip").status_code == 404
+    job = add(queue, "slow")
+    wait_for(queue, job.id, "running")
+    assert client.delete(f"/jobs/{job.id}").status_code == 409
+    assert client.post(f"/jobs/{job.id}/retry").status_code == 409
+
+
+def test_zip_contains_unique_safe_names(client, queue):
+    names = ["a/clip.mp4", "a/clip.mp4", "../../etc/clip.mp4", "b\\c:d.mp4"]
+    jobs = [add(queue, "x", name) for name in names]
+    wait_for(queue, jobs[-1].id, "done")
+    archive = zipfile.ZipFile(io.BytesIO(client.get("/results.zip").data))
+    assert archive.namelist() == [
+        "a/clip.mp4.json", "a/clip.mp4 (2).json", "etc/clip.mp4.json", "b/c_d.mp4.json"]
+
+
+@pytest.mark.parametrize("devices", [["cpu"], ["cpu", "cuda"]])
+def test_offers_only_available_devices(monkeypatch, queue, devices):
+    monkeypatch.setattr(server, "available_devices", lambda: devices)
+    page = server.VideoAnalyzerUI(queue=queue).app.test_client().get("/").text
+    assert [device for device in ("cpu", "cuda", "mps") if f'value="{device}"' in page] == devices

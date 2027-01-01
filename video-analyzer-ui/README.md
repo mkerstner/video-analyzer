@@ -4,10 +4,10 @@ A lightweight web interface for the video-analyzer tool.
 
 ## Features
 - Simple, intuitive interface for video analysis
-- Real-time command output streaming
-- Drag-and-drop video upload
-- Results visualization and download
-- Session management and cleanup
+- Upload of multiple videos and whole folders, also by drag and drop
+- Persistent queue that analyzes one video at a time, also while the page is closed
+- Live log and results for each video
+- Download of single results as JSON or all results as ZIP
 
 ## Prerequisites
 - Python 3.8 or higher
@@ -53,7 +53,10 @@ video-analyzer-ui --host 0.0.0.0 --port 5000
 - `--host`: Bind address (default: localhost)
 - `--port`: Port number (default: 5000)
 - `--log-file`: Log file path
-- `--config`: Custom config file path
+
+### Environment Variables
+- `VIDEO_ANALYZER_UI_DATA`: Directory for the queue, videos and results (default: `video-analyzer-ui` in the system's temporary directory)
+- `OLLAMA_URL`, `VISION_MODEL`, `WHISPER_MODEL`: Defaults for the settings in the form
 
 ## Development Setup
 
@@ -79,26 +82,34 @@ video-analyzer-ui --host 0.0.0.0 --port 5000
    video-analyzer-ui --dev
    ```
 
+5. Run the tests:
+   ```bash
+   pip install pytest
+   pytest tests
+   ```
+
 ## How It Works
 
-1. Upload Video:
-   - Drag and drop or select a video file
-   - File is temporarily stored in a session-specific directory
+1. Select Videos:
+   - Choose or drop multiple videos or folders, including their subfolders
+   - Files that are not supported videos are skipped
 
 2. Configure Analysis:
-   - Required fields are marked with *
+   - The settings apply to all selected videos
    - Optional parameters can be left empty
-   - Real-time command preview shows what will be executed
+   - The command preview shows what will be executed
 
-3. Run Analysis:
-   - Progress is shown in real-time
-   - Output is streamed as it becomes available
-   - Results are stored in session directory
+3. Add to Queue:
+   - Keep the page open until the uploads are finished. The analysis itself does not need the page.
+   - One video is analyzed at a time, and the queue continues if one fails
+   - Waiting and running videos can be cancelled, failed and cancelled ones can be retried
+   - After a restart of the server, waiting videos continue and an interrupted one starts over
+   - API keys are never stored, so videos waiting for an OpenAI-compatible API have to be added again after a restart
 
 4. View Results:
-   - Download analysis.json
-   - View extracted frames (if kept)
-   - Access transcripts and other outputs
+   - See the description, transcript and frame analyses in the page
+   - Download them as JSON or ZIP, which also contains the extracted frames if kept
+   - Videos and results are kept until you remove them
 
 ## License
 

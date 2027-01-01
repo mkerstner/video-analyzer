@@ -13,10 +13,13 @@ services:
       WHISPER_MODEL: ${WHISPER_MODEL:-medium}
       # Use only the downloaded Whisper model, never contact Hugging Face
       HF_HUB_OFFLINE: "1"
+      # The queue with its videos and results survives restarts
+      VIDEO_ANALYZER_UI_DATA: /data
     ports:
       # The UI has no authentication, so it is only published on localhost
       - "127.0.0.1:${UI_PORT:-5000}:5000"
     volumes:
+      - ui-data:/data
       - whisper-models:/root/.cache/huggingface
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -107,4 +110,5 @@ services:
 
 volumes:
   ollama-models:
+  ui-data:
   whisper-models:

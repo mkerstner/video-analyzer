@@ -1,316 +1,472 @@
+const VIDEO_EXTENSIONS = ['.mp4', '.avi', '.mov', '.mkv'];
+const POLL_INTERVAL_MS = 2000;
+const STATUS_LABELS = {
+    waiting: 'Waiting',
+    running: 'Running',
+    done: 'Done',
+    failed: 'Failed',
+    cancelled: 'Cancelled'
+};
+
 // Global state
-let currentSession = null;
-let outputEventSource = null;
+let selection = [];         // {file, name} chosen, but not yet added to the queue
+let uploads = [];           // {file, name, options, row} waiting for or in transfer
+let uploading = false;
+let jobs = [];
+const jobRows = new Map();  // job id -> row
 
 // DOM Elements
-const dropZone = document.getElementById('dropZone');
-const fileInput = document.getElementById('fileInput');
-const configSection = document.getElementById('configSection');
-const outputSection = document.getElementById('outputSection');
-const analysisForm = document.getElementById('analysisForm');
-const outputText = document.getElementById('outputText');
-const commandPreview = document.getElementById('commandPreview');
-const downloadResults = document.getElementById('downloadResults');
-const newAnalysis = document.getElementById('newAnalysis');
-const clientSelect = document.getElementById('client');
-const ollamaSettings = document.getElementById('ollamaSettings');
-const openaiSettings = document.getElementById('openaiSettings');
-const results = document.getElementById('results');
-const resultsNotice = document.getElementById('resultsNotice');
-const resultDescription = document.getElementById('resultDescription');
-const resultTranscript = document.getElementById('resultTranscript');
-const resultFrames = document.getElementById('resultFrames');
+const $ = id => document.getElementById(id);
+const dropZone = $('dropZone');
+const fileInput = $('fileInput');
+const folderInput = $('folderInput');
+const configSection = $('configSection');
+const analysisForm = $('analysisForm');
+const clientSelect = $('client');
 
 // Event Listeners
-dropZone.addEventListener('click', () => fileInput.click());
-dropZone.addEventListener('dragover', handleDragOver);
-dropZone.addEventListener('dragleave', handleDragLeave);
+$('chooseFiles').addEventListener('click', () => fileInput.click());
+$('chooseFolder').addEventListener('click', () => folderInput.click());
+for (const input of [fileInput, folderInput]) {
+    input.addEventListener('change', () => {
+        selectFiles([...input.files].map(file => ({ file, name: file.webkitRelativePath || file.name })));
+        // Allows choosing the same files again
+        input.value = '';
+    });
+}
+dropZone.addEventListener('dragover', event => {
+    event.preventDefault();
+    dropZone.classList.add('drag-over');
+});
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
 dropZone.addEventListener('drop', handleDrop);
-fileInput.addEventListener('change', handleFileSelect);
-analysisForm.addEventListener('submit', handleAnalysis);
+analysisForm.addEventListener('submit', addToQueue);
 analysisForm.addEventListener('input', updateCommandPreview);
 clientSelect.addEventListener('change', toggleClientSettings);
-downloadResults.addEventListener('click', downloadAnalysisResults);
-newAnalysis.addEventListener('click', resetUI);
+$('clearSelection').addEventListener('click', clearSelection);
+$('downloadAll').addEventListener('click', () => { window.location.href = '/results.zip'; });
+$('removeFinished').addEventListener('click', removeFinished);
+window.addEventListener('beforeunload', event => {
+    // Waiting uploads only exist in this page
+    if (uploads.length > 0) event.preventDefault();
+});
 
-// File Upload Handlers
-function handleDragOver(e) {
-    e.preventDefault();
-    dropZone.classList.add('drag-over');
+// Helpers
+function createElement(tag, className = '', text = '') {
+    const element = document.createElement(tag);
+    element.className = className;
+    // Names and model output are only ever inserted as text, never as HTML
+    element.textContent = text;
+    return element;
 }
 
-function handleDragLeave(e) {
-    e.preventDefault();
+function createButton(text, onClick, className = 'secondary-button') {
+    const button = createElement('button', `small-button ${className}`, text);
+    button.type = 'button';
+    button.addEventListener('click', onClick);
+    return button;
+}
+
+function countVideos(count) {
+    return `${count} ${count === 1 ? 'video' : 'videos'}`;
+}
+
+async function request(url, options) {
+    const response = await fetch(url, options);
+    if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.error || `Request failed with status ${response.status}`);
+    }
+    return response;
+}
+
+// File Selection
+async function handleDrop(event) {
+    event.preventDefault();
     dropZone.classList.remove('drag-over');
-}
-
-function handleDrop(e) {
-    e.preventDefault();
-    dropZone.classList.remove('drag-over');
-    
-    const file = e.dataTransfer.files[0];
-    if (isValidVideoFile(file)) {
-        handleFile(file);
-    } else {
-        alert('Please upload a valid video file (MP4, AVI, MOV, or MKV)');
-    }
-}
-
-function handleFileSelect(e) {
-    const file = e.target.files[0];
-    if (file && isValidVideoFile(file)) {
-        handleFile(file);
-    }
-}
-
-function isValidVideoFile(file) {
-    const validTypes = ['.mp4', '.avi', '.mov', '.mkv'];
-    return validTypes.some(type => file.name.toLowerCase().endsWith(type));
-}
-
-async function handleFile(file) {
-    const formData = new FormData();
-    formData.append('video', file);
-    
+    // The items are only accessible during the event, so get all entries before waiting
+    const entries = [...event.dataTransfer.items]
+        .filter(item => item.kind === 'file')
+        .map(item => item.webkitGetAsEntry());
     try {
-        const response = await fetch('/upload', {
-            method: 'POST',
-            body: formData
-        });
-        
-        const data = await response.json();
-        if (response.ok) {
-            currentSession = data.session_id;
-            showConfigSection();
-        } else {
-            throw new Error(data.error || 'Upload failed');
+        const files = [];
+        for (const entry of entries) {
+            if (entry) files.push(...await readEntry(entry));
         }
+        selectFiles(files);
     } catch (error) {
-        alert(`Error uploading file: ${error.message}`);
+        alert(`Error reading files: ${error.message}`);
     }
 }
 
-// Analysis Handlers
-async function handleAnalysis(e) {
-    e.preventDefault();
-    if (!currentSession) return;
-    
-    const formData = new FormData(analysisForm);
-    showOutputSection();
-    
-    // Close any existing event source
-    if (outputEventSource) {
-        outputEventSource.close();
+async function readEntry(entry) {
+    if (entry.isFile) {
+        const file = await new Promise((resolve, reject) => entry.file(resolve, reject));
+        return [{ file, name: entry.fullPath.replace(/^\//, '') }];
     }
-    
-    // Clear previous output and show loading
-    outputText.textContent = '';
-    const loadingDiv = document.createElement('div');
-    loadingDiv.className = 'loading';
-    loadingDiv.innerHTML = '<div class="loading-text">Analyzing video...</div>';
-    outputText.parentElement.appendChild(loadingDiv);
-    
-    try {
-        // Make POST request to start analysis
-        const response = await fetch(`/analyze/${currentSession}`, {
-            method: 'POST',
-            body: formData
-        });
-        
-        if (!response.ok) {
-            const data = await response.json();
-            throw new Error(data.error || 'Failed to start analysis');
-        }
-    } catch (error) {
-        outputText.textContent = `Error starting analysis: ${error.message}\n`;
-        document.querySelector('.output-actions').style.display = 'flex';
-        downloadResults.style.display = 'none';
-        loadingDiv.remove();
-        return;
+    const reader = entry.createReader();
+    const files = [];
+    while (true) {
+        // Returns the content in batches, and an empty one at the end
+        const batch = await new Promise((resolve, reject) => reader.readEntries(resolve, reject));
+        if (batch.length === 0) return files;
+        for (const child of batch) files.push(...await readEntry(child));
     }
-
-    // Start SSE connection for output
-    outputEventSource = new EventSource(`/analyze/${currentSession}/stream`);
-    
-    outputEventSource.onmessage = (event) => {
-        // Remove loading indicator on first message
-        if (loadingDiv.parentElement) {
-            loadingDiv.remove();
-        }
-        
-        outputText.textContent += event.data + '\n';
-        outputText.scrollTop = outputText.scrollHeight;
-        
-        if (event.data.includes('Analysis completed successfully')) {
-            outputEventSource.close();
-            document.querySelector('.output-actions').style.display = 'flex';
-            downloadResults.style.display = 'inline-block';
-            showAnalysisResults();
-        } else if (event.data.includes('Analysis failed')) {
-            outputEventSource.close();
-            outputText.textContent += '\nAnalysis failed. Please check the output above for errors.\n';
-            // Show new analysis button but not download button
-            document.querySelector('.output-actions').style.display = 'flex';
-            downloadResults.style.display = 'none';
-        }
-    };
-    
-    outputEventSource.onerror = (error) => {
-        console.error('SSE Error:', error);
-        outputEventSource.close();
-        
-        // Remove loading indicator if it exists
-        if (loadingDiv.parentElement) {
-            loadingDiv.remove();
-        }
-        
-        outputText.textContent += '\nError: Connection to server lost. Please try again.\n';
-        // Show new analysis button but not download button
-        document.querySelector('.output-actions').style.display = 'flex';
-        downloadResults.style.display = 'none';
-    };
 }
 
-// UI Updates
-function showConfigSection() {
-    dropZone.style.display = 'none';
-    configSection.style.display = 'block';
+function selectFiles(files) {
+    const isVideo = ({ name }) => VIDEO_EXTENSIONS.some(extension => name.toLowerCase().endsWith(extension));
+    const key = ({ file, name }) => `${name}|${file.size}|${file.lastModified}`;
+    const known = new Set(selection.map(key));
+    const skipped = files.filter(file => !isVideo(file)).map(({ name }) => name);
+    
+    selection.push(...files.filter(file => isVideo(file) && !known.has(key(file))));
+    selection.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    
+    const more = skipped.length > 5 ? ` and ${skipped.length - 5} more` : '';
+    $('skippedFiles').textContent = skipped.length > 0
+        ? `Skipped, not a supported video: ${skipped.slice(0, 5).join(', ')}${more}`
+        : '';
+    renderSelection();
+}
+
+function clearSelection() {
+    selection = [];
+    $('skippedFiles').textContent = '';
+    renderSelection();
+}
+
+function renderSelection() {
+    configSection.style.display = selection.length > 0 ? 'block' : 'none';
+    $('selectedSummary').textContent = `${countVideos(selection.length)} selected`;
+    $('selectedFiles').replaceChildren(...selection.map(item => {
+        const row = createElement('li', '', item.name);
+        row.append(createButton('Remove', () => {
+            selection = selection.filter(other => other !== item);
+            renderSelection();
+        }));
+        return row;
+    }));
     updateCommandPreview();
 }
 
-function showOutputSection() {
-    configSection.style.display = 'none';
-    outputSection.style.display = 'block';
-    results.style.display = 'none';
-    document.querySelector('.output-actions').style.display = 'none';
-}
-
+// Settings
 function toggleClientSettings() {
-    const client = clientSelect.value;
-    if (client === 'ollama') {
-        ollamaSettings.style.display = 'block';
-        openaiSettings.style.display = 'none';
-    } else {
-        ollamaSettings.style.display = 'none';
-        openaiSettings.style.display = 'block';
-    }
+    const isOllama = clientSelect.value === 'ollama';
+    $('ollamaSettings').style.display = isOllama ? 'block' : 'none';
+    $('openaiSettings').style.display = isOllama ? 'none' : 'block';
     updateCommandPreview();
+}
+
+function getOptions() {
+    return [...new FormData(analysisForm)].filter(([, value]) => value);
 }
 
 function updateCommandPreview() {
-    const formData = new FormData(analysisForm);
-    let command = 'video-analyzer <video_path>';
-    
-    for (const [key, value] of formData.entries()) {
-        if (value) {
-            if (key === 'keep-frames') {
-                command += ` --${key}`;
-            } else {
-                command += ` --${key} ${value}`;
-            }
-        }
-    }
-    
-    commandPreview.textContent = command;
+    $('commandPreview').textContent = ['video-analyzer <video_path>', ...getOptions().map(([key, value]) => {
+        if (key === 'keep-frames') return `--${key}`;
+        return `--${key} ${key === 'api-key' ? '***' : value}`;
+    })].join(' ');
 }
 
-// Results Handling
-async function showAnalysisResults() {
-    const session = currentSession;
-    try {
-        const response = await fetch(`/results/${session}`);
-        const data = await response.json();
-        if (!response.ok) {
-            throw new Error(data.error || 'Failed to fetch results');
+// Uploads
+function addToQueue(event) {
+    event.preventDefault();
+    const options = getOptions();
+    for (const { file, name } of selection) {
+        const upload = { file, name, options, row: createElement('li', 'job') };
+        upload.status = createElement('span', 'job-status', 'Waiting for upload');
+        upload.actions = createElement('span', 'job-actions');
+        upload.actions.append(createButton('Cancel', () => cancelUpload(upload)));
+        const header = createElement('div', 'job-header');
+        header.append(createElement('span', 'job-name', name), upload.status, upload.actions);
+        upload.row.append(header);
+        $('uploadList').append(upload.row);
+        uploads.push(upload);
+    }
+    clearSelection();
+    updateQueueSummary();
+    processUploads();
+}
+
+function cancelUpload(upload) {
+    uploads = uploads.filter(other => other !== upload);
+    upload.row.remove();
+    upload.request?.abort();
+    updateQueueSummary();
+}
+
+async function processUploads() {
+    if (uploading) return;
+    uploading = true;
+    while (uploads.length > 0) {
+        const upload = uploads[0];
+        try {
+            await sendUpload(upload);
+            upload.row.remove();
+        } catch (error) {
+            upload.status.textContent = `Upload failed: ${error.message}`;
+            upload.status.classList.add('failed');
+            upload.actions.replaceChildren(
+                createButton('Retry', () => {
+                    upload.row.remove();
+                    selectFiles([{ file: upload.file, name: upload.name }]);
+                }),
+                createButton('Dismiss', () => {
+                    upload.row.remove();
+                    updateQueueSummary();
+                })
+            );
         }
-        // The user may have started a new analysis in the meantime
-        if (session !== currentSession) return;
-        renderResults(data);
+        uploads = uploads.filter(other => other !== upload);
+        await refreshJobs();
+    }
+    uploading = false;
+}
+
+// XMLHttpRequest, because fetch does not report the progress of uploads
+function sendUpload(upload) {
+    return new Promise((resolve, reject) => {
+        const data = new FormData();
+        for (const [key, value] of upload.options) data.append(key, value);
+        data.append('name', upload.name);
+        data.append('video', upload.file);
+        
+        const xhr = new XMLHttpRequest();
+        upload.request = xhr;
+        xhr.upload.onprogress = event => {
+            if (event.lengthComputable) {
+                upload.status.textContent = `Uploading ${Math.round(event.loaded / event.total * 100)}%`;
+            }
+        };
+        xhr.onload = () => {
+            if (xhr.status === 201) {
+                resolve();
+                return;
+            }
+            let message = `status ${xhr.status}`;
+            try {
+                message = JSON.parse(xhr.responseText).error || message;
+            } catch {
+                // Not a JSON response
+            }
+            reject(new Error(message));
+        };
+        xhr.onerror = () => reject(new Error('Connection to server lost'));
+        xhr.onabort = () => resolve();
+        xhr.open('POST', '/jobs');
+        xhr.send(data);
+    });
+}
+
+// Queue
+async function refreshJobs() {
+    try {
+        jobs = await (await request('/jobs')).json();
+        $('connectionNotice').textContent = '';
     } catch (error) {
-        outputText.textContent += `\nError showing results: ${error.message}\n`;
+        $('connectionNotice').textContent = 'The server cannot be reached. Trying again…';
+        return;
+    }
+    const ids = new Set(jobs.map(job => job.id));
+    for (const [id, row] of jobRows) {
+        if (!ids.has(id)) {
+            row.element.remove();
+            jobRows.delete(id);
+        }
+    }
+    jobs.forEach((job, index) => {
+        if (!jobRows.has(job.id)) jobRows.set(job.id, createJobRow(job));
+        const row = jobRows.get(job.id);
+        updateJobRow(row, job);
+        // Moving an element resets its scroll position, so only do it if needed
+        const current = $('jobList').children[index];
+        if (current !== row.element) $('jobList').insertBefore(row.element, current || null);
+    });
+    updateQueueSummary();
+}
+
+async function poll() {
+    await refreshJobs();
+    setTimeout(poll, POLL_INTERVAL_MS);
+}
+
+function updateQueueSummary() {
+    const counts = Object.keys(STATUS_LABELS)
+        .map(status => [STATUS_LABELS[status].toLowerCase(), jobs.filter(job => job.status === status).length])
+        .filter(([, count]) => count > 0)
+        .map(([label, count]) => `${count} ${label}`);
+    if (uploads.length > 0) counts.unshift(`${uploads.length} uploading`);
+    $('queueSummary').textContent = counts.join(', ');
+    $('emptyQueue').hidden = jobs.length > 0 || $('uploadList').children.length > 0;
+    $('downloadAll').hidden = !jobs.some(job => job.has_results);
+    $('removeFinished').hidden = !jobs.some(isFinished);
+}
+
+function isFinished(job) {
+    return !['waiting', 'running'].includes(job.status);
+}
+
+function formatDuration(job) {
+    if (!job.started_at) return '';
+    const seconds = Math.max(0, Math.round((job.finished_at || Date.now() / 1000) - job.started_at));
+    return seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
+}
+
+function createJobRow(job) {
+    const row = { id: job.id, element: createElement('li', 'job'), logOffset: 0 };
+    row.status = createElement('span', 'job-status');
+    row.actions = createElement('span', 'job-actions');
+    row.error = createElement('p', 'results-notice');
+    row.details = createElement('div', 'job-details');
+    row.details.hidden = true;
+    row.results = createElement('div', 'results');
+    row.log = createElement('pre');
+    row.logContainer = createElement('div', 'output-container');
+    row.logContainer.append(row.log);
+    row.details.append(row.results, createElement('h3', '', 'Log'), row.logContainer);
+    
+    const header = createElement('div', 'job-header');
+    header.append(createElement('span', 'job-name', job.name), row.status, row.actions);
+    row.element.append(header, row.error, row.details);
+    return row;
+}
+
+function updateJobRow(row, job) {
+    row.status.textContent = [STATUS_LABELS[job.status], formatDuration(job)].filter(Boolean).join(', ');
+    row.status.className = `job-status ${job.status}`;
+    row.error.textContent = job.error || '';
+    
+    if (row.startedAt !== job.started_at) {
+        // Analyzed again, so there is a new log
+        row.startedAt = job.started_at;
+        row.logOffset = 0;
+    }
+    
+    // Rebuild the buttons only on changes, so that they keep the focus
+    const state = [job.status, job.has_results, row.details.hidden].join();
+    if (row.state !== state) {
+        row.state = state;
+        row.actions.replaceChildren(...createJobActions(row, job));
+    }
+    if (!row.details.hidden) {
+        updateLog(row);
+        updateResults(row, job);
+    }
+}
+
+function createJobActions(row, job) {
+    const url = `/jobs/${job.id}`;
+    const buttons = [];
+    if (job.status !== 'waiting') {
+        const toggle = createButton(row.details.hidden ? 'Show' : 'Hide', () => {
+            row.details.hidden = !row.details.hidden;
+            updateJobRow(row, jobs.find(other => other.id === job.id) || job);
+        }, 'primary-button');
+        toggle.setAttribute('aria-expanded', String(!row.details.hidden));
+        buttons.push(toggle);
+    }
+    if (job.has_results) {
+        buttons.push(createButton('Download', () => { window.location.href = `${url}/results?download`; }));
+    }
+    if (['failed', 'cancelled'].includes(job.status)) {
+        buttons.push(createButton('Retry', () => act(`${url}/retry`, 'POST')));
+    }
+    if (isFinished(job)) {
+        buttons.push(createButton('Remove', () => {
+            if (confirm(`Remove "${job.name}" and its results?`)) act(url, 'DELETE');
+        }));
+    } else {
+        buttons.push(createButton('Cancel', () => act(`${url}/cancel`, 'POST')));
+    }
+    return buttons;
+}
+
+async function act(url, method) {
+    try {
+        await request(url, { method });
+    } catch (error) {
+        alert(error.message);
+    }
+    await refreshJobs();
+}
+
+async function removeFinished() {
+    const finished = jobs.filter(isFinished);
+    if (!confirm(`Remove ${countVideos(finished.length)} and all their results?`)) return;
+    try {
+        for (const job of finished) await request(`/jobs/${job.id}`, { method: 'DELETE' });
+    } catch (error) {
+        alert(error.message);
+    }
+    await refreshJobs();
+}
+
+// Details
+async function updateLog(row) {
+    if (row.loadingLog) return;
+    row.loadingLog = true;
+    try {
+        let hasMore = true;
+        while (hasMore) {
+            const { text, start, offset } = await (await request(`/jobs/${row.id}/log?offset=${row.logOffset}`)).json();
+            // The server starts over if the video is analyzed again
+            if (!start) row.log.textContent = '';
+            const box = row.logContainer;
+            const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 10;
+            row.log.textContent += text;
+            row.logOffset = offset;
+            if (atEnd) box.scrollTop = box.scrollHeight;
+            hasMore = text !== '';
+        }
+    } catch (error) {
+        console.error('Log error:', error);
+    } finally {
+        row.loadingLog = false;
+    }
+}
+
+async function updateResults(row, job) {
+    const version = job.has_results ? job.finished_at : null;
+    if (row.resultsVersion === version) return;
+    row.resultsVersion = version;
+    row.results.replaceChildren();
+    if (version === null) return;
+    try {
+        const data = await (await request(`/jobs/${job.id}/results`)).json();
+        if (row.resultsVersion === version) renderResults(row.results, data);
+    } catch (error) {
+        // Try again with the next update
+        row.resultsVersion = undefined;
         console.error('Results error:', error);
     }
 }
 
-// Model output is only ever inserted as text, never as HTML
-function renderResults(data) {
+function renderResults(container, data) {
     const frames = data.frame_analyses || [];
-    
-    resultsNotice.textContent = frames.length === 0
-        ? 'No key frames were extracted, so this description is not based on the video images.'
-        : '';
-    resultDescription.textContent = data.video_description?.response?.trim() || 'No description generated';
-    resultTranscript.textContent = data.transcript?.text?.trim() || 'No transcript available';
-    
-    resultFrames.replaceChildren(...frames.map((frame, index) => {
-        const details = document.createElement('details');
-        const summary = document.createElement('summary');
-        summary.textContent = `Frame ${index + 1}`;
-        const text = document.createElement('p');
-        text.className = 'results-text';
-        text.textContent = frame.response?.trim() || 'No analysis available';
-        details.append(summary, text);
-        return details;
-    }));
+    container.replaceChildren(createElement('h3', '', 'Video Description'));
     if (frames.length === 0) {
-        resultFrames.textContent = 'No frames analyzed';
+        container.append(createElement('p', 'results-notice',
+            'No key frames were extracted, so this description is not based on the video images.'));
     }
-    
-    results.style.display = 'block';
-    results.scrollIntoView({ behavior: 'smooth' });
-}
-
-async function downloadAnalysisResults() {
-    if (!currentSession) return;
-    
-    try {
-        const response = await fetch(`/results/${currentSession}`);
-        if (!response.ok) {
-            const data = await response.json();
-            throw new Error(data.error || 'Failed to fetch results');
-        }
-        
-        const blob = await response.blob();
-        const url = window.URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = 'analysis.json';
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        window.URL.revokeObjectURL(url);
-    } catch (error) {
-        alert(`Error downloading results: ${error.message}`);
-        console.error('Download error:', error);
-    }
-}
-
-function resetUI() {
-    // Clean up current session
-    if (currentSession) {
-        fetch(`/cleanup/${currentSession}`, { method: 'POST' })
-            .catch(error => console.error('Cleanup error:', error));
-    }
-    
-    // Reset state
-    currentSession = null;
-    if (outputEventSource) {
-        outputEventSource.close();
-    }
-    
-    // Reset form
-    analysisForm.reset();
-    
-    // Reset UI
-    dropZone.style.display = 'block';
-    configSection.style.display = 'none';
-    outputSection.style.display = 'none';
-    outputText.textContent = '';
-    fileInput.value = '';
-    
-    // Reset client settings
-    toggleClientSettings();
+    container.append(
+        createElement('p', 'results-text', data.video_description?.response?.trim() || 'No description generated'),
+        createElement('h3', '', 'Transcript'),
+        createElement('p', 'results-text', data.transcript?.text?.trim() || 'No transcript available'),
+        createElement('h3', '', 'Frame Analyses'),
+        ...frames.map((frame, index) => {
+            const details = createElement('details');
+            details.append(
+                createElement('summary', '', `Frame ${index + 1}`),
+                createElement('p', 'results-text', frame.response?.trim() || 'No analysis available')
+            );
+            return details;
+        })
+    );
+    if (frames.length === 0) container.append(createElement('p', '', 'No frames analyzed'));
 }
 
 // Initialize UI
 toggleClientSettings();
+renderSelection();
+poll();

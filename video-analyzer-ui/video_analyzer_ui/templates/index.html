@@ -16,20 +16,30 @@
             <!-- Upload Section -->
             <section class="upload-section">
                 <div class="upload-area" id="dropZone">
-                    <input type="file" id="fileInput" accept=".mp4,.avi,.mov,.mkv" hidden>
+                    <input type="file" id="fileInput" accept=".mp4,.avi,.mov,.mkv" multiple hidden>
+                    <input type="file" id="folderInput" webkitdirectory hidden>
                     <div class="upload-content">
                         <svg class="upload-icon" viewBox="0 0 24 24">
                             <path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/>
                         </svg>
-                        <p>Drag & drop video or click to upload</p>
+                        <p>Drag & drop videos or folders here</p>
+                        <div class="upload-buttons">
+                            <button type="button" id="chooseFiles" class="primary-button">Choose Files</button>
+                            <button type="button" id="chooseFolder" class="secondary-button">Choose Folder</button>
+                        </div>
                         <p class="upload-formats">Supported formats: MP4, AVI, MOV, MKV</p>
                     </div>
                 </div>
+                <p class="results-notice" id="skippedFiles" role="status"></p>
             </section>
 
             <!-- Configuration Section -->
             <section class="config-section" id="configSection" style="display: none;">
                 <h2>Analysis Configuration</h2>
+                <details class="selected-files" open>
+                    <summary id="selectedSummary"></summary>
+                    <ul id="selectedFiles"></ul>
+                </details>
                 <form id="analysisForm">
                     <!-- Client Configuration -->
                     <div class="form-group">
@@ -93,9 +103,9 @@
                     <div class="form-group">
                         <label for="device">Device:</label>
                         <select id="device" name="device">
-                            <option value="cpu">CPU</option>
-                            <option value="cuda">CUDA (GPU)</option>
-                            <option value="mps">MPS (Apple Silicon)</option>
+                            {% for device in devices %}
+                            <option value="{{ device }}">{{ {"cpu": "CPU", "cuda": "CUDA (GPU)"}[device] }}</option>
+                            {% endfor %}
                         </select>
                     </div>
 
@@ -116,29 +126,25 @@
                     </div>
 
                     <div class="form-actions">
-                        <button type="submit" class="primary-button">Start Analysis</button>
+                        <button type="submit" class="primary-button">Add to Queue</button>
+                        <button type="button" id="clearSelection" class="secondary-button">Clear Selection</button>
                     </div>
                 </form>
             </section>
 
-            <!-- Output Section -->
-            <section class="output-section" id="outputSection" style="display: none;">
-                <h2>Analysis Output</h2>
-                <div class="output-container">
-                    <pre id="outputText"></pre>
+            <!-- Queue Section -->
+            <section class="queue-section">
+                <div class="queue-header">
+                    <h2>Queue</h2>
+                    <span id="queueSummary" role="status"></span>
                 </div>
-                <div class="results" id="results" style="display: none;">
-                    <h3>Video Description</h3>
-                    <p class="results-notice" id="resultsNotice"></p>
-                    <p class="results-text" id="resultDescription"></p>
-                    <h3>Transcript</h3>
-                    <p class="results-text" id="resultTranscript"></p>
-                    <h3>Frame Analyses</h3>
-                    <div id="resultFrames"></div>
-                </div>
-                <div class="output-actions" style="display: none;">
-                    <button id="downloadResults" class="secondary-button">Download Results</button>
-                    <button id="newAnalysis" class="primary-button">New Analysis</button>
+                <p class="results-notice" id="connectionNotice" role="alert"></p>
+                <ul class="queue" id="uploadList"></ul>
+                <ul class="queue" id="jobList"></ul>
+                <p id="emptyQueue">No videos in the queue</p>
+                <div class="output-actions">
+                    <button type="button" id="downloadAll" class="secondary-button" hidden>Download All Results (ZIP)</button>
+                    <button type="button" id="removeFinished" class="secondary-button" hidden>Remove Finished</button>
                 </div>
             </section>
         </main>

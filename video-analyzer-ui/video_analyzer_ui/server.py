@@ -2,290 +2,181 @@
 import argparse
 import logging
 import os
-import queue
+import re
+import signal
 import subprocess
 import sys
 import tempfile
-import threading
-import uuid
+import zipfile
+from dataclasses import asdict
 from pathlib import Path
-from flask import Flask, render_template, request, jsonify, send_file, Response
-from werkzeug.utils import secure_filename
+from typing import List, Set
+from flask import Flask, render_template, request, jsonify, send_file
+
+from .job_queue import Job, JobQueue, JobStateError
 
 # Initialize logger
 logger = logging.getLogger(__name__)
 
-# Analyzing a frame can take minutes without any output. Browsers and proxies drop
-# connections that stay silent for too long.
-KEEP_ALIVE_SECONDS = 15
+MAX_LOG_CHUNK_BYTES = 256 * 1024
+
+def default_data_dir() -> Path:
+    """Directory for videos and results, which are kept until they are removed in the UI."""
+    return Path(os.environ.get('VIDEO_ANALYZER_UI_DATA')
+                or Path(tempfile.gettempdir()) / 'video-analyzer-ui')
+
+def available_devices() -> List[str]:
+    """Devices that Whisper can use on this machine."""
+    try:
+        import ctranslate2
+        if ctranslate2.get_cuda_device_count() > 0:
+            return ['cpu', 'cuda']
+    except Exception as e:
+        logger.debug(f"Could not check for CUDA devices: {e}")
+    return ['cpu']
+
+def archive_name(name: str, used: Set[str]) -> str:
+    """Turn the name of a video into a unique and safe path inside a ZIP file."""
+    parts = [re.sub(r'[<>:"|?*\x00-\x1f]', '_', part)
+             for part in re.split(r'[\\/]+', name) if part not in ('', '.', '..')]
+    base = '/'.join(parts) or 'video'
+    unique, number = base, 2
+    while unique.lower() in used:
+        unique = f'{base} ({number})'
+        number += 1
+    used.add(unique.lower())
+    return unique
 
 class VideoAnalyzerUI:
-    def __init__(self, host='localhost', port=5000, dev_mode=False):
+    def __init__(self, host='localhost', port=5000, dev_mode=False, queue=None):
         self.app = Flask(__name__)
         self.host = host
         self.port = port
         self.dev_mode = dev_mode
-        self.sessions = {}
-        
-        # Ensure tmp directories exist
-        self.tmp_root = Path(tempfile.gettempdir()) / 'video-analyzer-ui'
-        self.uploads_dir = self.tmp_root / 'uploads'
-        self.results_dir = self.tmp_root / 'results'
-        self.uploads_dir.mkdir(parents=True, exist_ok=True)
-        self.results_dir.mkdir(parents=True, exist_ok=True)
+        self.queue = queue or JobQueue(default_data_dir())
+        self.devices = available_devices()
         
         self.setup_routes()
         
+    def describe(self, job: Job) -> dict:
+        return {**asdict(job), 'has_results': self.queue.results_file(job).exists()}
+        
     def setup_routes(self):
+        @self.app.errorhandler(KeyError)
+        def unknown_job(_error):
+            return jsonify({'error': 'Video not found'}), 404
+            
+        @self.app.errorhandler(JobStateError)
+        def invalid_state(error):
+            return jsonify({'error': str(error)}), 409
+            
         @self.app.route('/')
         def index():
             return render_template(
                 'index.html',
                 ollama_url=os.environ.get('OLLAMA_URL', 'http://localhost:11434'),
                 vision_model=os.environ.get('VISION_MODEL', ''),
-                whisper_model=os.environ.get('WHISPER_MODEL', 'medium')
+                whisper_model=os.environ.get('WHISPER_MODEL', 'medium'),
+                devices=self.devices
             )
             
-        @self.app.route('/upload', methods=['POST'])
-        def upload_file():
-            if 'video' not in request.files:
+        @self.app.route('/jobs')
+        def list_jobs():
+            return jsonify([self.describe(job) for job in self.queue.list()])
+            
+        @self.app.route('/jobs', methods=['POST'])
+        def add_job():
+            file = request.files.get('video')
+            if file is None or not file.filename:
                 return jsonify({'error': 'No video file provided'}), 400
                 
-            file = request.files['video']
-            if file.filename == '':
-                return jsonify({'error': 'No selected file'}), 400
-                
-            if not file.filename.lower().endswith(('.mp4', '.avi', '.mov', '.mkv')):
-                return jsonify({'error': 'Invalid file type'}), 400
-                
+            options = request.form.to_dict()
+            # Browsers only send the plain file name, so the path within a folder comes separately
+            name = options.pop('name', '') or file.filename
             try:
-                # Create session
-                session_id = str(uuid.uuid4())
-                session_upload_dir = self.uploads_dir / session_id
-                session_results_dir = self.results_dir / session_id
-                session_upload_dir.mkdir(parents=True)
-                session_results_dir.mkdir(parents=True)
-                
-                # Save file
-                filename = secure_filename(file.filename)
-                filepath = session_upload_dir / filename
-                file.save(filepath)
-                
-                self.sessions[session_id] = {
-                    'video_path': str(filepath),
-                    'results_dir': str(session_results_dir),
-                    'filename': filename
-                }
-                
-                return jsonify({
-                    'session_id': session_id,
-                    'message': 'File uploaded successfully'
-                })
-                
-            except Exception as e:
+                job = self.queue.add(name, options, file.save)
+            except ValueError as e:
+                return jsonify({'error': str(e)}), 400
+            except OSError as e:
                 logger.error(f"Upload error: {e}")
-                return jsonify({'error': str(e)}), 500
-                
-        @self.app.route('/analyze/<session_id>', methods=['POST'])
-        def analyze(session_id):
-            if session_id not in self.sessions:
-                return jsonify({'error': 'Invalid session'}), 404
-                
-            session = self.sessions[session_id]
+                return jsonify({'error': f'Could not store the video: {e.strerror}'}), 500
+            return jsonify(self.describe(job)), 201
             
-            # Build command
-            cmd = ['video-analyzer', session['video_path']]
+        @self.app.route('/jobs/<job_id>/cancel', methods=['POST'])
+        def cancel_job(job_id):
+            return jsonify(self.describe(self.queue.cancel(job_id)))
             
-            # Add optional parameters
-            for param, value in request.form.items():
-                if value:  # Only add parameters with values
-                    if param in ['keep-frames', 'dev']:  # Flags without values
-                        cmd.append(f'--{param}')
-                    else:
-                        cmd.extend([f'--{param}', value])
-                        
-            # Create output directory if it doesn't exist
-            results_dir = Path(session['results_dir'])
-            results_dir.mkdir(parents=True, exist_ok=True)
+        @self.app.route('/jobs/<job_id>/retry', methods=['POST'])
+        def retry_job(job_id):
+            return jsonify(self.describe(self.queue.retry(job_id)))
             
-            # Add output directory
-            cmd.extend(['--output', str(results_dir)])
+        @self.app.route('/jobs/<job_id>', methods=['DELETE'])
+        def remove_job(job_id):
+            self.queue.remove(job_id)
+            return '', 204
             
-            # Store output directory in session for later use
-            session['output_dir'] = str(results_dir)
-            logger.debug(f"Set output directory to: {results_dir}")
+        @self.app.route('/jobs/<job_id>/log')
+        def get_log(job_id):
+            """Return the log from a byte offset on, and the offset for the next request."""
+            log_file = self.queue.log_file(self.queue.get(job_id))
+            offset = max(0, request.args.get('offset', 0, type=int))
+            if not log_file.exists():
+                return jsonify({'text': '', 'offset': 0})
+            with open(log_file, 'rb') as log:
+                # The log is shorter than before if the video was analyzed again
+                if offset > log_file.stat().st_size:
+                    offset = 0
+                log.seek(offset)
+                data = log.read(MAX_LOG_CHUNK_BYTES)
+            # Only complete lines, as the end may be in the middle of a character
+            data = data[:data.rfind(b'\n') + 1]
+            return jsonify({'text': data.decode('utf-8', errors='replace'),
+                            'start': offset, 'offset': offset + len(data)})
             
-            # Store command in session for streaming
-            session['cmd'] = cmd
-            
-            return jsonify({'message': 'Analysis started'})
-            
-        @self.app.route('/analyze/<session_id>/stream')
-        def stream_output(session_id):
-            if session_id not in self.sessions:
-                return jsonify({'error': 'Invalid session'}), 404
-                
-            session = self.sessions[session_id]
-            if 'cmd' not in session:
-                return jsonify({'error': 'Analysis not started'}), 400
-                
-            def generate_output():
-                logger.debug(f"Starting analysis with command: {' '.join(session['cmd'])}")
-                try:
-                    process = subprocess.Popen(
-                        session['cmd'],
-                        stdout=subprocess.PIPE,
-                        stderr=subprocess.STDOUT,
-                        universal_newlines=True,
-                        bufsize=1
-                    )
-                    
-                    # Read in a thread, so that waiting for output can time out
-                    lines = queue.Queue()
-                    
-                    def read_output():
-                        for line in process.stdout:
-                            lines.put(line)
-                        lines.put(None)
-                        
-                    threading.Thread(target=read_output, daemon=True).start()
-                    
-                    while True:
-                        try:
-                            line = lines.get(timeout=KEEP_ALIVE_SECONDS)
-                        except queue.Empty:
-                            # Lines starting with a colon are ignored by the browser
-                            yield ": keep-alive\n\n"
-                            continue
-                        if line is None:
-                            break
-                        line = line.strip()
-                        if line:  # Only send non-empty lines
-                            logger.debug(f"Output: {line}")
-                            yield f"data: {line}\n\n"
-                    
-                    process.wait()
-                    if process.returncode == 0:
-                        logger.info("Analysis completed successfully")
-                        yield f"data: Analysis completed successfully\n\n"
-                    else:
-                        logger.error(f"Analysis failed with code {process.returncode}")
-                        yield f"data: Analysis failed with code {process.returncode}\n\n"
-                except Exception as e:
-                    logger.error(f"Error during analysis: {e}")
-                    yield f"data: Error during analysis: {str(e)}\n\n"
-                    yield f"data: Analysis failed\n\n"
-                    
-            return Response(
-                generate_output(),
-                mimetype='text/event-stream',
-                headers={
-                    'Cache-Control': 'no-cache'
-                }
+        @self.app.route('/jobs/<job_id>/results')
+        def get_results(job_id):
+            job = self.queue.get(job_id)
+            results_file = self.queue.results_file(job)
+            if not results_file.exists():
+                return jsonify({'error': 'No results available'}), 404
+            return send_file(
+                results_file.absolute(),
+                mimetype='application/json',
+                as_attachment='download' in request.args,
+                download_name=f"{Path(archive_name(job.name, set())).name}.json"
             )
             
-        @self.app.route('/results/<session_id>')
-        def get_results(session_id):
-            if session_id not in self.sessions:
-                return jsonify({'error': 'Invalid session'}), 404
-                
-            session = self.sessions[session_id]
-            results_dir = Path(session['results_dir'])
-            logger.debug(f"Looking for results in: {results_dir}")
-            
-            if not results_dir.exists():
-                logger.error(f"Results directory not found: {results_dir}")
-                return jsonify({'error': 'Results directory not found'}), 404
-            
-            # List all files in results directory for debugging
-            logger.debug("Files in results directory:")
-            for file in results_dir.glob('**/*'):
-                logger.debug(f"- {file}")
-            
-            # Check both the results directory and the default 'output' directory
-            analysis_file = results_dir / 'analysis.json'
-            default_output = Path('output/analysis.json')
-            
-            if default_output.exists():
-                logger.debug(f"Found analysis file in default output directory: {default_output}")
-                try:
-                    # Move the file to our results directory
-                    default_output.rename(analysis_file)
-                    logger.debug(f"Moved analysis file to: {analysis_file}")
-                except Exception as e:
-                    logger.error(f"Error moving analysis file: {e}")
-                    # If move fails, try to copy the content
-                    try:
-                        analysis_file.write_text(default_output.read_text())
-                        logger.debug("Copied analysis file content")
-                        default_output.unlink()
-                    except Exception as copy_error:
-                        logger.error(f"Error copying analysis file: {copy_error}")
-                        return jsonify({'error': 'Error accessing analysis file'}), 500
-            if not analysis_file.exists():
-                logger.error(f"Analysis file not found: {analysis_file}")
-                return jsonify({'error': 'Analysis file not found'}), 404
-                
-            try:
-                return send_file(
-                    analysis_file,
-                    mimetype='application/json',
-                    as_attachment=True,
-                    download_name=f"analysis_{session['filename']}.json"
-                )
-            except Exception as e:
-                logger.error(f"Error sending file: {e}")
-                return jsonify({'error': f'Error sending file: {str(e)}'}), 500
-            
-        @self.app.route('/cleanup/<session_id>', methods=['POST'])
-        def cleanup_session(session_id):
-            if session_id not in self.sessions:
-                return jsonify({'error': 'Invalid session'}), 404
-                
-            try:
-                session = self.sessions[session_id]
-                # Clean up upload directory
-                upload_dir = Path(session['video_path']).parent
-                if upload_dir.exists():
-                    for file in upload_dir.glob('*'):
-                        file.unlink()
-                    upload_dir.rmdir()
-                
-                # Clean up results directory
-                results_dir = Path(session['results_dir'])
-                if results_dir.exists():
-                    for file in results_dir.glob('**/*'):
-                        if file.is_file():
-                            file.unlink()
-                    for dir_path in sorted(results_dir.glob('**/*'), reverse=True):
-                        if dir_path.is_dir():
-                            dir_path.rmdir()
-                    results_dir.rmdir()
-                
-                # Clean up default output directory if it exists
-                default_output_dir = Path('output')
-                if default_output_dir.exists():
-                    for file in default_output_dir.glob('**/*'):
-                        if file.is_file():
-                            file.unlink()
-                    for dir_path in sorted(default_output_dir.glob('**/*'), reverse=True):
-                        if dir_path.is_dir():
-                            dir_path.rmdir()
-                    default_output_dir.rmdir()
-                
-                del self.sessions[session_id]
-                return jsonify({'message': 'Session cleaned up successfully'})
-                
-            except Exception as e:
-                logger.error(f"Cleanup error: {e}")
-                return jsonify({'error': str(e)}), 500
+        @self.app.route('/results.zip')
+        def download_all():
+            archive_file = tempfile.TemporaryFile()
+            used = set()
+            with zipfile.ZipFile(archive_file, 'w', zipfile.ZIP_DEFLATED) as archive:
+                for job in self.queue.list():
+                    if not self.queue.results_file(job).exists():
+                        continue
+                    name = archive_name(job.name, used)
+                    archive.write(self.queue.results_file(job), f'{name}.json')
+                    for frame in self.queue.frame_files(job):
+                        archive.write(frame, f'{name} frames/{frame.name}')
+            if not used:
+                archive_file.close()
+                return jsonify({'error': 'No results available'}), 404
+            archive_file.seek(0)
+            return send_file(archive_file, mimetype='application/zip', as_attachment=True,
+                             download_name='video-analyzer-results.zip')
     
     def run(self):
-        self.app.run(
-            host=self.host,
-            port=self.port,
-            debug=self.dev_mode
-        )
+        # In development mode, this runs in two processes and only the reloaded one serves requests
+        if not self.dev_mode or os.environ.get('WERKZEUG_RUN_MAIN') == 'true':
+            self.queue.start()
+        try:
+            self.app.run(
+                host=self.host,
+                port=self.port,
+                debug=self.dev_mode
+            )
+        finally:
+            self.queue.stop()
 
 def main():
     parser = argparse.ArgumentParser(description="Video Analyzer UI Server")
@@ -314,6 +205,9 @@ def main():
     except FileNotFoundError:
         logger.error("video-analyzer command not found. Please install video-analyzer package.")
         sys.exit(1)
+    
+    # Stop a running analysis in an orderly way, e.g. on "docker stop"
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     
     # Start server
     server = VideoAnalyzerUI(

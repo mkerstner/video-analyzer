@@ -124,6 +124,8 @@ Start the web UI at http://localhost:5000:
 docker compose up --build
 ```
 
+Add single videos or whole folders to the queue there. They are analyzed one after the other, also while the page is closed. Videos and results are kept in the `ui-data` volume until you remove them in the web UI.
+
 Or use the command line. Put your video into `videos/`; the result is written to `output/analysis.json`:
 ```bash
 docker compose run --rm --build analyzer videos/video.mp4 --max-frames 10
