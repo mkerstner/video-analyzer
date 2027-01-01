@@ -9,10 +9,7 @@ ENV PIP_NO_CACHE_DIR=1 \
     PYTHONUNBUFFERED=1
 
 # CPU-only torch keeps the image several GB smaller than the default CUDA build.
-# setuptools is capped because video_analyzer imports pkg_resources, which newer
-# releases no longer ship.
-RUN pip install "setuptools<81" \
-    && pip install torch --index-url https://download.pytorch.org/whl/cpu
+RUN pip install torch --index-url https://download.pytorch.org/whl/cpu
 
 WORKDIR /src
 COPY requirements.txt ./

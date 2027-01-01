@@ -3,7 +3,6 @@ from pathlib import Path
 import json
 from typing import Any
 import logging
-import pkg_resources
 
 logger = logging.getLogger(__name__)
 
@@ -18,13 +17,8 @@ class Config:
         
         # If not found, fallback to package's default config
         if not self.default_config.exists():
-            try:
-                default_config_path = pkg_resources.resource_filename('video_analyzer', 'config/default_config.json')
-                self.default_config = Path(default_config_path)
-                logger.debug(f"Using packaged default config from {self.default_config}")
-            except Exception as e:
-                logger.error(f"Error finding default config: {e}")
-                raise
+            self.default_config = Path(__file__).parent / "config" / "default_config.json"
+            logger.debug(f"Using packaged default config from {self.default_config}")
             
         self.load_config()
 

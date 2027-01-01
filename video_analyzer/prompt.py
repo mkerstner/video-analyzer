@@ -1,7 +1,6 @@
 from pathlib import Path
 import logging
 from typing import List, Dict
-import pkg_resources
 
 logger = logging.getLogger(__name__)
 
@@ -12,16 +11,8 @@ class PromptLoader:
         self.prompts = prompts
 
     def _find_prompt_file(self, prompt_path: str) -> Path:
-        """Find prompt file in package resources, package directory, or user directory."""
-        # First try package resources (works for both install modes)
-        try:
-            package_path = pkg_resources.resource_filename('video_analyzer', f'prompts/{prompt_path}')
-            if Path(package_path).exists():
-                return Path(package_path)
-        except Exception as e:
-            logger.debug(f"Could not find package prompt via pkg_resources: {e}")
-
-        # Try package directory (for development mode)
+        """Find prompt file in package directory or user directory."""
+        # First try the package directory (works for both install modes)
         pkg_root = Path(__file__).parent
         pkg_path = pkg_root / 'prompts' / prompt_path
         if pkg_path.exists():
@@ -42,7 +33,7 @@ class PromptLoader:
                     return cwd_path
 
         raise FileNotFoundError(
-            f"Prompt file not found in package resources, package directory, or user directory ({self.prompt_dir})"
+            f"Prompt file not found in package directory or user directory ({self.prompt_dir})"
         )
 
     def get_by_index(self, index: int) -> str:
