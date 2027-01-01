@@ -8,6 +8,7 @@ A video analysis tool that combines vision models like Llama's 11B vision model 
   - [System Requirements](#system-requirements)
   - [Installation](#installation)
   - [Ollama Setup](#ollama-setup)
+  - [macOS Setup](#macos-setup)
   - [Docker Compose Setup](#docker-compose-setup-optional)
   - [OpenAI-compatible API Setup](#openai-compatible-api-setup-optional)
 - [Usage](#usage)
@@ -114,6 +115,53 @@ ollama pull llama3.2-vision
 ```bash
 ollama serve
 ```
+
+### macOS Setup
+
+These commands set up the command line tool and the web UI on a Mac with Apple Silicon. They require [Homebrew](https://brew.sh) and are run in the cloned repository.
+
+**Native (recommended):** Ollama uses the GPU.
+```bash
+brew install python@3.12 ffmpeg ollama
+brew services start ollama
+ollama pull gemma3:4b
+
+python3.12 -m venv .venv
+source .venv/bin/activate
+pip install -e . -e ./video-analyzer-ui
+```
+
+Start the web UI at http://localhost:5001:
+```bash
+source .venv/bin/activate
+export VISION_MODEL=gemma3:4b
+export VIDEO_ANALYZER_UI_DATA="$HOME/video-analyzer-data"  # keeps the queue and results
+video-analyzer-ui --port 5001
+```
+
+Or analyze a single video on the command line:
+```bash
+video-analyzer video.mp4 --model gemma3:4b
+```
+
+Port 5001 is used because AirPlay Receiver often occupies port 5000 on macOS. The first analysis downloads the Whisper model.
+
+**Docker with native Ollama:** Containers on macOS cannot use the GPU, so only Ollama runs natively:
+```bash
+brew install --cask docker-desktop
+open -a Docker  # wait until Docker is running
+brew install ollama
+brew services start ollama
+ollama pull gemma3:4b
+
+echo "UI_PORT=5001" > .env  # replaces an existing .env
+echo "OLLAMA_URL=http://host.docker.internal:11434" >> .env
+
+docker compose run --rm --build whisper-pull  # once, downloads the Whisper model
+docker compose up -d --build --no-deps ui
+```
+
+Stop it with `docker compose down`. See [Docker Compose Setup](#docker-compose-setup-optional) for the command line and further options.
 
 ### Docker Compose Setup (Optional)
 
