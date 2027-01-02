@@ -83,6 +83,11 @@ function folderOf(name) {
     return name.includes('/') ? name.slice(0, name.lastIndexOf('/')) : '';
 }
 
+// Whether a video is in the folder or one of its subfolders
+function inFolder(name, folder) {
+    return name.startsWith(`${folder}/`);
+}
+
 // The folder is left out of the name, as it is shown in a heading above the videos
 function createJobName(name) {
     const folder = folderOf(name);
@@ -432,14 +437,32 @@ function renderFolderHeadings() {
             createElement('span', 'folder-name', folders[start] || 'Single videos'),
             createElement('span', 'folder-count', countVideos(index - start + 1))
         );
+        if (folders[start]) {
+            const name = folders[start];
+            const cancel = createButton('Cancel folder', () => cancelFolder(name));
+            cancel.dataset.folder = name;
+            heading.append(cancel);
+        }
         rows[start].before(heading);
         start = index + 1;
     });
     scheduleStickyLayout();
 }
 
+function unfinishedInFolder(folder) {
+    return {
+        uploads: uploads.filter(upload => inFolder(upload.name, folder)),
+        count: jobs.filter(job => inFolder(job.name, folder) && !isFinished(job)).length
+    };
+}
+
 function updateQueueSummary() {
     renderFolderHeadings();
+    // Only offered while there is something to cancel in the folder
+    for (const button of document.querySelectorAll('.folder-heading button')) {
+        const unfinished = unfinishedInFolder(button.dataset.folder);
+        button.hidden = unfinished.count + unfinished.uploads.length === 0;
+    }
     const counts = ['done', 'failed', 'cancelled', 'running', 'waiting']
         .map(status => [STATUS_LABELS[status].toLowerCase(), jobs.filter(job => job.status === status).length])
         .filter(([, count]) => count > 0)
@@ -573,6 +596,15 @@ async function cancelAll() {
     // Uploads first, so that they do not arrive as new videos afterwards
     [...uploads].forEach(cancelUpload);
     await act('/jobs/cancel', 'POST');
+}
+
+// Includes the subfolders, and the videos of the folder further down in the queue
+async function cancelFolder(folder) {
+    const unfinished = unfinishedInFolder(folder);
+    const count = unfinished.count + unfinished.uploads.length;
+    if (count === 0 || !confirm(`Cancel ${countVideos(count)} in "${folder}"? Finished videos are kept.`)) return;
+    unfinished.uploads.forEach(cancelUpload);
+    await act(`/jobs/cancel?folder=${encodeURIComponent(folder)}`, 'POST', folder);
 }
 
 async function removeFinished() {

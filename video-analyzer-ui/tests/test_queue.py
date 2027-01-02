@@ -219,6 +219,22 @@ def test_pause_finishes_running_job_and_survives_restart(create_queue):
     assert wait_for(second, waiting.id, "done", "failed").status == "done"
 
 
+def test_cancel_folder_includes_subfolders(client, queue):
+    queue.pause()
+    names = ["trips/a.mp4", "trips/2026/b.mp4", "trips-old/c.mp4", "d.mp4", "other/trips/e.mp4"]
+    jobs = {name: add(queue, "later", name) for name in names}
+
+    cancelled = client.post("/jobs/cancel?folder=trips").get_json()
+    assert [job["name"] for job in cancelled] == ["trips/a.mp4", "trips/2026/b.mp4"]
+    assert client.post("/jobs/cancel?folder=trips/").get_json() == []
+    assert client.post("/jobs/cancel?folder=unknown").get_json() == []
+
+    queue.resume()
+    for name in names[2:]:
+        assert wait_for(queue, jobs[name].id, "done", "failed").status == "done"
+    assert [queue.get(jobs[name].id).status for name in names[:2]] == ["cancelled", "cancelled"]
+
+
 def test_restart_resumes_jobs(create_queue):
     first = create_queue()
     first.start()

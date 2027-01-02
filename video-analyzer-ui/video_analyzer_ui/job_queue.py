@@ -37,6 +37,11 @@ YES = "yes"
 NO = "no"
 
 
+def in_folder(name: str, folder: str) -> bool:
+    """Whether a video is in the folder or one of its subfolders, going by the path in its name."""
+    return name.startswith(folder.rstrip("/") + "/")
+
+
 def find_verdict(answer: Optional[str]) -> Optional[str]:
     """Return YES or NO if the answer starts with that word, as asked for in the brief prompt."""
     match = re.match(r"\W*(yes|no)\b", answer or "", re.IGNORECASE)
@@ -217,10 +222,14 @@ class JobQueue:
             self._terminate(process)
         return job
 
-    def cancel_all(self) -> List[Job]:
-        """Cancel all waiting and running jobs at once, so that none of them starts in between."""
+    def cancel_all(self, folder: Optional[str] = None) -> List[Job]:
+        """Cancel all waiting and running jobs at once, so that none of them starts in between.
+
+        With a folder, only the videos in it and in its subfolders are cancelled.
+        """
         with self._changed:
-            jobs = [job for job in self.list() if job.status in (WAITING, RUNNING)]
+            jobs = [job for job in self.list() if job.status in (WAITING, RUNNING)
+                    and (not folder or in_folder(job.name, folder))]
             process = self._process if any(job.status == RUNNING for job in jobs) else None
             for job in jobs:
                 self._finish(job, CANCELLED)

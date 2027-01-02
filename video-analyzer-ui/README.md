@@ -110,6 +110,7 @@ video-analyzer-ui --host 0.0.0.0 --port 5000
    - Waiting and running videos can be cancelled, failed and cancelled ones can be retried
    - The title of the queue with its status and actions stays at the top of the window while scrolling through the queue
    - Pause finishes the video that is being analyzed and starts no other one until Continue is pressed. This is kept across restarts of the server.
+   - Cancel folder, next to the heading of a folder, cancels the videos of this folder and its subfolders that are not finished yet
    - Cancel All cancels every video that is not finished yet, including uploads. Finished videos and their results are kept.
    - After a restart of the server, waiting videos continue and an interrupted one starts over
    - API keys are never stored, so videos waiting for an OpenAI-compatible API have to be added again after a restart

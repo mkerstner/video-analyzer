@@ -449,6 +449,11 @@ button {
     background: #e9ecef;
 }
 
+.folder-name {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
 .folder-count {
     color: var(--text-muted);
     font-size: 0.875rem;

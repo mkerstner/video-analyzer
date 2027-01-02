@@ -119,7 +119,9 @@ class VideoAnalyzerUI:
             
         @self.app.route('/jobs/cancel', methods=['POST'])
         def cancel_all_jobs():
-            return jsonify([self.describe(job) for job in self.queue.cancel_all()])
+            # Optionally only the videos of a folder, including its subfolders
+            jobs = self.queue.cancel_all(request.args.get('folder'))
+            return jsonify([self.describe(job) for job in jobs])
             
         @self.app.route('/jobs/<job_id>/cancel', methods=['POST'])
         def cancel_job(job_id):
