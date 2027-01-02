@@ -8,7 +8,7 @@ import zipfile
 import pytest
 
 from video_analyzer_ui import server
-from video_analyzer_ui.job_queue import JobQueue
+from video_analyzer_ui.job_queue import JobQueue, find_verdict
 
 # The content of the "video" decides what the fake command does
 FAKE_ANALYZER = '''
@@ -22,6 +22,8 @@ if video == "crash":
     print("2027-01-01 08:00:00,000 - ERROR - Something broke", flush=True)
     sys.exit(1)
 description = "Error reconstructing video: no model" if video == "no model" else "About " + video
+if "--brief" in sys.argv and video != "no model":
+    description = video + "\\n"
 pathlib.Path(output).mkdir(parents=True)
 (pathlib.Path(output) / "analysis.json").write_text(json.dumps(
     {"video_description": {"response": description}, "arguments": sys.argv[2:]}))
@@ -67,6 +69,55 @@ def wait_for(queue, job_id, *statuses):
             return queue.get(job_id)
         time.sleep(0.02)
     raise AssertionError(f"Still {queue.get(job_id).status}, expected {statuses}")
+
+
+@pytest.mark.parametrize("answer, verdict", [
+    ("Yes, a person is at the door at 14 seconds.", "yes"),
+    ("No.", "no"),
+    (' "yes" - twice', "yes"),
+    ("NO, only a parked car is visible.", "no"),
+    ("A cat crosses the lawn.", None),
+    ("Nobody is visible.", None),
+    ("Yesterday's recording shows a car.", None),
+    ("", None),
+    (None, None),
+])
+def test_find_verdict(answer, verdict):
+    assert find_verdict(answer) == verdict
+
+
+def test_brief_answer_is_kept_with_the_job(client, queue):
+    question = "Is there a person?"
+    yes = add(queue, "Yes, at 3 seconds.", brief="on", prompt=question)
+    other = add(queue, "A cat crosses the lawn.", brief="on", prompt="What happens?")
+    described = add(queue, "Yes", prompt=question)
+    failed = add(queue, "no model", brief="on", prompt=question)
+    wait_for(queue, failed.id, "failed")
+
+    listed = {job["id"]: job for job in client.get("/jobs").get_json()}
+    assert (listed[yes.id]["answer"], listed[yes.id]["verdict"]) == ("Yes, at 3 seconds.", "yes")
+    assert (listed[other.id]["answer"], listed[other.id]["verdict"]) == ("A cat crosses the lawn.", None)
+    # A full description is not an answer, and neither is an error
+    assert (listed[described.id]["answer"], listed[described.id]["verdict"]) == (None, None)
+    assert (listed[failed.id]["answer"], listed[failed.id]["verdict"]) == (None, None)
+
+
+def test_restart_adds_answers_of_earlier_analyses(create_queue):
+    first = create_queue()
+    first.start()
+    job = add(first, "No, only a car.", brief="on", prompt="Is there a person?")
+    wait_for(first, job.id, "done")
+    first.stop()
+    # As written before answers were stored with the job
+    job_file = first.jobs_dir / job.id / "job.json"
+    stored = json.loads(job_file.read_text())
+    del stored["answer"]
+    job_file.write_text(json.dumps(stored))
+
+    second = create_queue()
+    second.start()
+    assert second.get(job.id).answer == "No, only a car."
+    assert json.loads(job_file.read_text())["answer"] == "No, only a car."
 
 
 def upload(client, content, filename, **fields):

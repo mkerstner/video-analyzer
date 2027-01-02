@@ -33,6 +33,15 @@ SECRET_OPTIONS = ("api-key",)
 
 TERMINATE_TIMEOUT_SECONDS = 5
 
+YES = "yes"
+NO = "no"
+
+
+def find_verdict(answer: Optional[str]) -> Optional[str]:
+    """Return YES or NO if the answer starts with that word, as asked for in the brief prompt."""
+    match = re.match(r"\W*(yes|no)\b", answer or "", re.IGNORECASE)
+    return match.group(1).lower() if match else None
+
 
 class JobStateError(Exception):
     """The requested action is not possible in the current state of the job."""
@@ -46,6 +55,8 @@ class Job:
     options: Dict[str, str] = field(default_factory=dict)
     status: str = WAITING
     error: Optional[str] = None
+    # The sentence of a brief answer, shown in the list without opening the results
+    answer: Optional[str] = None
     queued_at: float = 0.0
     started_at: Optional[float] = None
     finished_at: Optional[float] = None
@@ -109,6 +120,11 @@ class JobQueue:
                 job.status = WAITING
                 job.started_at = None
                 self._save(job)
+            if job.status == DONE and job.answer is None:
+                # Analyzed before answers were stored with the job
+                job.answer = self._read_answer(job)
+                if job.answer:
+                    self._save(job)
             if job.status == WAITING and job.options.get("client") == "openai_api":
                 job.status = FAILED
                 job.error = "The API key is not kept across restarts. Please add the video again."
@@ -185,7 +201,7 @@ class JobQueue:
             if job.options.get("client") == "openai_api" and not self._secrets.get(job_id):
                 raise JobStateError("The API key is not available anymore. Please add the video again.")
             job.status = WAITING
-            job.error = job.started_at = job.finished_at = None
+            job.error = job.answer = job.started_at = job.finished_at = None
             job.queued_at = time.time()
             self._save(job)
             self._changed.notify_all()
@@ -251,6 +267,7 @@ class JobQueue:
             if job.status != RUNNING or self._stopping:
                 return
             error = self._find_error(job, return_code)
+            job.answer = None if error else self._read_answer(job)
             self._finish(job, FAILED if error else DONE, error)
             logger.info(f"Finished {job.name}: {job.status}")
 
@@ -274,6 +291,16 @@ class JobQueue:
         # The analyzer also exits successfully if the model could not be reached
         description = (results.get("video_description") or {}).get("response") or ""
         return description if description.startswith("Error reconstructing video") else None
+
+    def _read_answer(self, job: Job) -> Optional[str]:
+        """Return the answer of a brief analysis, which is a single sentence."""
+        if not job.options.get("brief"):
+            return None
+        try:
+            results = json.loads(self.results_file(job).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        return ((results.get("video_description") or {}).get("response") or "").strip() or None
 
     def _last_log_error(self, job: Job) -> Optional[str]:
         errors = re.findall(r" - ERROR - (.+)", self.log_file(job).read_text(encoding="utf-8", errors="replace"))

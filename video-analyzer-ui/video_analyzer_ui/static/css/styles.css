@@ -315,10 +315,50 @@ button {
     gap: 0.5rem 1rem;
 }
 
-.job-name {
+.job-title,
+.job-header > .job-name {
     flex: 1 1 200px;
+    min-width: 0;
+}
+
+.job-name {
     font-weight: 500;
     overflow-wrap: anywhere;
+}
+
+.job-answer {
+    color: var(--text-muted);
+    font-size: 0.875rem;
+    overflow-wrap: anywhere;
+}
+
+/* Answer to a yes/no question. A column of its own, so that the matches are quick to spot. */
+.job-verdict {
+    display: none;
+    flex: none;
+    width: 2.75rem;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    font-size: 0.875rem;
+    font-weight: 500;
+    line-height: 1.5;
+    text-align: center;
+}
+
+.has-verdicts .job-verdict {
+    display: block;
+}
+
+.job-verdict.yes {
+    background-color: #d4edda;
+    color: #155724;
+    cursor: help;
+}
+
+.job-verdict.no {
+    border-color: var(--border-color);
+    color: var(--text-muted);
+    cursor: help;
 }
 
 .job-status {

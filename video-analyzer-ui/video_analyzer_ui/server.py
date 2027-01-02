@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import List, Set
 from flask import Flask, render_template, request, jsonify, send_file
 
-from .job_queue import Job, JobQueue, JobStateError
+from .job_queue import Job, JobQueue, JobStateError, find_verdict
 
 # Initialize logger
 logger = logging.getLogger(__name__)
@@ -59,7 +59,8 @@ class VideoAnalyzerUI:
         self.setup_routes()
         
     def describe(self, job: Job) -> dict:
-        return {**asdict(job), 'has_results': self.queue.results_file(job).exists()}
+        return {**asdict(job), 'has_results': self.queue.results_file(job).exists(),
+                'verdict': find_verdict(job.answer)}
         
     def setup_routes(self):
         @self.app.errorhandler(KeyError)

@@ -7,6 +7,7 @@ const STATUS_LABELS = {
     failed: 'Failed',
     cancelled: 'Cancelled'
 };
+const VERDICT_LABELS = { yes: 'Yes', no: 'No' };
 
 // Global state
 let selection = [];         // {file, name} chosen, but not yet added to the queue
@@ -193,7 +194,9 @@ function addToQueue(event) {
         upload.actions = createElement('span', 'job-actions');
         upload.actions.append(createButton('Cancel', () => cancelUpload(upload)));
         const header = createElement('div', 'job-header');
-        header.append(createElement('span', 'job-name', name), upload.status, upload.actions);
+        // The empty verdict keeps the names aligned with those of the analyzed videos
+        header.append(createElement('span', 'job-verdict'), createElement('span', 'job-name', name),
+            upload.status, upload.actions);
         upload.row.append(header);
         $('uploadList').append(upload.row);
         uploads.push(upload);
@@ -314,6 +317,8 @@ function renderJobs() {
         const current = $('jobList').children[index];
         if (current !== row.element) $('jobList').insertBefore(row.element, current || null);
     });
+    // Only takes up space if there is an answer to a yes/no question
+    $('queueSection').classList.toggle('has-verdicts', jobs.some(job => job.verdict));
     updateQueueSummary();
 }
 
@@ -346,6 +351,8 @@ function formatDuration(job) {
 
 function createJobRow(job) {
     const row = { id: job.id, element: createElement('li', 'job'), logOffset: 0 };
+    row.verdict = createElement('span', 'job-verdict');
+    row.answer = createElement('p', 'job-answer');
     row.status = createElement('span', 'job-status');
     row.actions = createElement('span', 'job-actions');
     row.error = createElement('p', 'results-notice');
@@ -358,7 +365,9 @@ function createJobRow(job) {
     row.details.append(row.results, createElement('h3', '', 'Log'), row.logContainer);
     
     const header = createElement('div', 'job-header');
-    header.append(createElement('span', 'job-name', job.name), row.status, row.actions);
+    const title = createElement('div', 'job-title');
+    title.append(createElement('span', 'job-name', job.name), row.answer);
+    header.append(row.verdict, title, row.status, row.actions);
     row.element.append(header, row.error, row.details);
     return row;
 }
@@ -367,6 +376,11 @@ function updateJobRow(row, job) {
     row.status.textContent = [STATUS_LABELS[job.status], formatDuration(job)].filter(Boolean).join(', ');
     row.status.className = `job-status ${job.status}`;
     row.error.textContent = job.error || '';
+    row.verdict.textContent = VERDICT_LABELS[job.verdict] || '';
+    row.verdict.className = `job-verdict ${job.verdict || ''}`.trim();
+    row.verdict.title = job.verdict ? job.options?.prompt || '' : '';
+    row.answer.textContent = job.answer || '';
+    row.answer.hidden = !job.answer;
     
     if (row.startedAt !== job.started_at) {
         // Analyzed again, so there is a new log

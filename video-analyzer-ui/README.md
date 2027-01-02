@@ -99,6 +99,7 @@ video-analyzer-ui --host 0.0.0.0 --port 5000
    - Optional parameters can be left empty
    - Skip Audio analyzes only the video images, which also saves the time for the transcription
    - Brief Answer only answers the question in the prompt instead of describing the video, which is faster
+   - With Brief Answer, the queue shows the answer below the name of the video. For a yes/no question, a Yes or No label in front of the name makes the matching videos quick to spot. Hover over the label to see the question.
    - The command preview shows what will be executed
 
 3. Add to Queue:
