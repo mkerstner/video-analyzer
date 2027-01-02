@@ -112,7 +112,8 @@ video-analyzer-ui --host 0.0.0.0 --port 5000
 
 4. View Results:
    - See the description, transcript and frame analyses in the page
-   - Download them as JSON or ZIP, which also contains the extracted frames if kept
+   - If a yes/no question asked with Brief Answer is answered with Yes, the results show the first frame that led to this answer, with its time in the video
+   - Download them as JSON or ZIP. The ZIP also contains these reference frames, and the extracted frames if kept
    - Videos and results are kept until you remove them
 
 ## License

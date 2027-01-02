@@ -8,12 +8,28 @@ import logging
 
 logger = logging.getLogger(__name__)
 
+REFERENCE_FRAME_NAME = "reference_frame.jpg"
+REFERENCE_FRAME_MAX_SIZE = 1280
+
 @dataclass
 class Frame:
     number: int
     path: Path
     timestamp: float
     score: float
+
+def save_reference_frame(frame: Frame, output_dir: Path) -> Optional[Path]:
+    """Keep a copy of the frame next to the results, scaled down if it is large."""
+    image = cv2.imread(str(frame.path))
+    if image is None:
+        logger.warning(f"Could not read frame {frame.path} to keep it as reference")
+        return None
+    scale = REFERENCE_FRAME_MAX_SIZE / max(image.shape[:2])
+    if scale < 1:
+        image = cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    path = output_dir / REFERENCE_FRAME_NAME
+    return path if cv2.imwrite(str(path), image) else None
 
 class VideoProcessor:
     # Class constants

@@ -147,6 +147,10 @@ class JobQueue:
     def results_file(self, job: Job) -> Path:
         return self._output_dir(job) / "analysis.json"
 
+    def reference_frame_file(self, job: Job) -> Path:
+        """The frame that shows why a yes/no question was answered with yes, if there is one."""
+        return self._output_dir(job) / "reference_frame.jpg"
+
     def frame_files(self, job: Job) -> List[Path]:
         return sorted((self._output_dir(job) / "frames").glob("*.jpg"))
 

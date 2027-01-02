@@ -151,6 +151,13 @@ class VideoAnalyzerUI:
                 download_name=f"{Path(archive_name(job.name, set())).name}.json"
             )
             
+        @self.app.route('/jobs/<job_id>/reference-frame')
+        def get_reference_frame(job_id):
+            frame_file = self.queue.reference_frame_file(self.queue.get(job_id))
+            if not frame_file.exists():
+                return jsonify({'error': 'No reference frame available'}), 404
+            return send_file(frame_file.absolute(), mimetype='image/jpeg')
+            
         @self.app.route('/results.zip')
         def download_all():
             archive_file = tempfile.TemporaryFile()
@@ -161,6 +168,8 @@ class VideoAnalyzerUI:
                         continue
                     name = archive_name(job.name, used)
                     archive.write(self.queue.results_file(job), f'{name}.json')
+                    if self.queue.reference_frame_file(job).exists():
+                        archive.write(self.queue.reference_frame_file(job), f'{name} reference frame.jpg')
                     for frame in self.queue.frame_files(job):
                         archive.write(frame, f'{name} frames/{frame.name}')
             if not used:

@@ -9,9 +9,9 @@ import torch
 import torch.backends.mps
 
 from .config import Config, get_client, get_model
-from .frame import VideoProcessor
+from .frame import VideoProcessor, REFERENCE_FRAME_NAME, save_reference_frame
 from .prompt import PromptLoader
-from .analyzer import VideoAnalyzer
+from .analyzer import VideoAnalyzer, find_reference_frame
 from .audio_processor import AudioProcessor, AudioTranscript
 from .clients.ollama import OllamaClient
 from .clients.generic_openai_api import GenericOpenAIAPIClient
@@ -183,6 +183,11 @@ def main():
             )
         
         output_dir.mkdir(parents=True, exist_ok=True)
+        # Also removes the reference frame of an earlier analysis in the same directory
+        (output_dir / REFERENCE_FRAME_NAME).unlink(missing_ok=True)
+        reference_frame = find_reference_frame(frames, frame_analyses, video_description) if brief else None
+        if reference_frame and not save_reference_frame(reference_frame, output_dir):
+            reference_frame = None
         results = {
             "metadata": {
                 "client": config.get("clients", {}).get("default"),
@@ -206,6 +211,9 @@ def main():
             "frame_analyses": frame_analyses,
             "video_description": video_description
         }
+        if reference_frame:
+            # Kept independently of --keep-frames, as the answer refers to it
+            results["reference_frame"] = {"file": REFERENCE_FRAME_NAME, "timestamp": reference_frame.timestamp}
         
         with open(output_dir / "analysis.json", "w") as f:
             json.dump(results, f, indent=2)

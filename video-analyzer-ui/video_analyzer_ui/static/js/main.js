@@ -382,7 +382,8 @@ function updateJobRow(row, job) {
     row.verdict.className = `job-verdict ${job.verdict || ''}`.trim();
     row.verdict.title = job.verdict ? job.options?.prompt || '' : '';
     row.answer.textContent = job.answer || '';
-    row.answer.hidden = !job.answer;
+    // The opened results show the answer as well
+    row.answer.hidden = !job.answer || (!row.details.hidden && job.has_results);
     
     if (row.startedAt !== job.started_at) {
         // Analyzed again, so there is a new log
@@ -489,7 +490,7 @@ async function updateResults(row, job) {
     if (version === null) return;
     try {
         const data = await (await request(`/jobs/${job.id}/results`)).json();
-        if (row.resultsVersion === version) renderResults(row.results, data);
+        if (row.resultsVersion === version) renderResults(row.results, data, job);
     } catch (error) {
         // Try again with the next update
         row.resultsVersion = undefined;
@@ -497,26 +498,49 @@ async function updateResults(row, job) {
     }
 }
 
-function renderResults(container, data) {
+function formatTimestamp(seconds) {
+    const rounded = Math.max(0, Math.round(seconds));
+    return `${Math.floor(rounded / 60)}:${String(rounded % 60).padStart(2, '0')}`;
+}
+
+function createReferenceFrame(reference, job) {
+    const time = formatTimestamp(reference.timestamp);
+    const figure = createElement('figure', 'reference-frame');
+    const image = createElement('img');
+    // The time of the analysis makes the browser load the frame again after a retry
+    image.src = `/jobs/${job.id}/reference-frame?${job.finished_at}`;
+    image.alt = `Frame of ${job.name} at ${time}`;
+    figure.append(image, createElement('figcaption', '', `At ${time}`));
+    return figure;
+}
+
+function renderResults(container, data, job) {
     const frames = data.frame_analyses || [];
     const noTranscript = data.metadata?.audio_enabled === false ? 'Audio was skipped' : 'No transcript available';
-    container.replaceChildren(createElement('h3', '', data.metadata?.brief ? 'Answer' : 'Video Description'));
+    const summary = createElement('div', 'results-summary');
+    const description = createElement('div', 'results-description');
+    description.append(createElement('h3', '', data.metadata?.brief ? 'Answer' : 'Video Description'));
     if (data.metadata?.prompt) {
-        container.append(createElement('p', 'results-question', data.metadata.prompt));
+        description.append(createElement('p', 'results-question', data.metadata.prompt));
     }
     if (frames.length === 0) {
-        container.append(createElement('p', 'results-notice',
+        description.append(createElement('p', 'results-notice',
             'No key frames were extracted, so this description is not based on the video images.'));
     }
+    description.append(
+        createElement('p', 'results-text', data.video_description?.response?.trim() || 'No description generated'));
+    if (data.reference_frame) summary.append(createReferenceFrame(data.reference_frame, job));
+    summary.append(description);
+    container.replaceChildren(summary);
     container.append(
-        createElement('p', 'results-text', data.video_description?.response?.trim() || 'No description generated'),
         createElement('h3', '', 'Transcript'),
         createElement('p', 'results-text', data.transcript?.text?.trim() || noTranscript),
         createElement('h3', '', 'Frame Analyses'),
         ...frames.map((frame, index) => {
             const details = createElement('details');
+            const time = frame.timestamp === undefined ? '' : ` (${formatTimestamp(frame.timestamp)})`;
             details.append(
-                createElement('summary', '', `Frame ${index + 1}`),
+                createElement('summary', '', `Frame ${index + 1}${time}`),
                 createElement('p', 'results-text', frame.response?.trim() || 'No analysis available')
             );
             return details;

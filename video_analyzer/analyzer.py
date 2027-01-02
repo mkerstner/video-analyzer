@@ -1,11 +1,27 @@
 from typing import List, Dict, Any, Optional
 import logging
+import re
 from .clients.llm_client import LLMClient
 from .prompt import PromptLoader
 from .frame import Frame
 from .audio_processor import AudioTranscript
 
 logger = logging.getLogger(__name__)
+
+def find_verdict(answer: Optional[str]) -> Optional[str]:
+    """Return "yes" or "no" if the answer starts with that word, as asked for in the brief prompts."""
+    match = re.match(r"\W*(yes|no)\b", answer or "", re.IGNORECASE)
+    return match.group(1).lower() if match else None
+
+def find_reference_frame(frames: List[Frame], frame_analyses: List[Dict[str, Any]],
+                         video_description: Optional[Dict[str, Any]]) -> Optional[Frame]:
+    """Return the first frame that shows why a yes/no question was answered with yes."""
+    if find_verdict((video_description or {}).get("response")) != "yes":
+        return None
+    for frame, analysis in zip(frames, frame_analyses):
+        if find_verdict(analysis.get("response")) == "yes":
+            return frame
+    return None
 
 class VideoAnalyzer:
     def __init__(self, client: LLMClient, model: str, prompt_loader: PromptLoader, temperature: float, user_prompt: str = "", brief: bool = False):
@@ -87,12 +103,13 @@ class VideoAnalyzer:
             
             # Store the analysis for future frames
             analysis_result = {k: v for k, v in response.items() if k != "context"}
+            analysis_result["timestamp"] = frame.timestamp
             self.previous_analyses.append(analysis_result)
             
             return analysis_result
         except Exception as e:
             logger.error(f"Error analyzing frame {frame.number}: {e}")
-            error_result = {"response": f"Error analyzing frame {frame.number}: {str(e)}"}
+            error_result = {"response": f"Error analyzing frame {frame.number}: {str(e)}", "timestamp": frame.timestamp}
             self.previous_analyses.append(error_result)
             return error_result
 

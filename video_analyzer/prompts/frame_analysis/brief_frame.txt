@@ -2,4 +2,4 @@ This image is a single frame of a video, captured at {TIMESTAMP} seconds.
 
 Question about the video: {prompt}
 
-Answer the question for this frame in one short sentence. Use only what is clearly visible in the image. If the image does not show it, say so. Do not add an introduction, a description or an explanation.
+Answer the question for this frame in one short sentence. If it is a yes/no question, start with "Yes" or "No". Use only what is clearly visible in the image. If the image does not show it, say so. Do not add an introduction, a description or an explanation.

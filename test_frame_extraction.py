@@ -7,7 +7,7 @@ from typing import List, Optional
 import cv2
 import numpy as np
 
-from video_analyzer.frame import Frame, VideoProcessor
+from video_analyzer.frame import Frame, VideoProcessor, save_reference_frame
 
 FPS = 10
 
@@ -50,8 +50,24 @@ def test_still_video_respects_max_frames():
     assert len(frames) == 2
 
 
+def test_reference_frame_is_scaled_down():
+    with tempfile.TemporaryDirectory() as temp_dir:
+        large, small = Path(temp_dir) / "large.jpg", Path(temp_dir) / "small.jpg"
+        cv2.imwrite(str(large), np.zeros((1080, 1920, 3), np.uint8))
+        cv2.imwrite(str(small), np.zeros((48, 64, 3), np.uint8))
+        output_dir = Path(temp_dir) / "output"
+
+        path = save_reference_frame(Frame(0, large, 0.0, 0.0), output_dir)
+        assert cv2.imread(str(path)).shape[:2] == (720, 1280)
+        assert large.exists(), "The extracted frame has to stay for --keep-frames"
+        path = save_reference_frame(Frame(1, small, 0.0, 0.0), output_dir)
+        assert cv2.imread(str(path)).shape[:2] == (48, 64)
+        assert save_reference_frame(Frame(2, Path(temp_dir) / "missing.jpg", 0.0, 0.0), output_dir) is None
+
+
 if __name__ == "__main__":
     test_changing_video_uses_threshold()
     test_mostly_still_video_uses_most_distinct_frames()
     test_still_video_respects_max_frames()
+    test_reference_frame_is_scaled_down()
     print("All tests passed!")

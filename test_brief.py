@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from video_analyzer import cli
-from video_analyzer.analyzer import VideoAnalyzer
+from video_analyzer.analyzer import VideoAnalyzer, find_reference_frame
 from video_analyzer.audio_processor import AudioTranscript
 from video_analyzer.config import Config
 from video_analyzer.frame import Frame
@@ -46,6 +46,27 @@ def test_brief_without_transcript():
     assert "Transcript of the audio: not available" in run_analyzer(True)[2]["prompt"]
 
 
+def test_reference_frame():
+    frames = [Frame(0, Path("0.jpg"), 1.5, 0.0), Frame(1, Path("1.jpg"), 3.0, 0.0), Frame(2, Path("2.jpg"), 4.5, 0.0)]
+    analyses = [{"response": "No, only a cat."}, {"response": "Yes, a dog."}, {"response": "Yes."}]
+    assert find_reference_frame(frames, analyses, {"response": "Yes, at 3 seconds."}) is frames[1]
+    assert find_reference_frame(frames, analyses, {"response": "No."}) is None
+    assert find_reference_frame(frames, analyses, {"response": "A dog and a cat."}) is None
+    # The answer can also come from the transcript
+    assert find_reference_frame(frames, analyses[:1], {"response": "Yes, it barks."}) is None
+    assert find_reference_frame(frames, analyses, None) is None
+
+
+def test_frame_answers_have_timestamps():
+    client = Mock()
+    client.generate.side_effect = [{"response": "Yes."}, RuntimeError("no model")]
+    prompts = Config("does-not-exist").get("prompts")
+    analyzer = VideoAnalyzer(client, "model", PromptLoader("", prompts), 0.0, QUESTION, True)
+    frames = [Frame(0, Path("0.jpg"), 1.5, 0.0), Frame(1, Path("1.jpg"), 3.0, 0.0)]
+    assert [analyzer.analyze_frame(frame)["timestamp"] for frame in frames] == [1.5, 3.0]
+    assert 'start with "Yes" or "No"' in client.generate.call_args.kwargs["prompt"]
+
+
 def test_brief_requires_question():
     with tempfile.TemporaryDirectory() as temp_dir:
         argv = ["video-analyzer", "video.mp4", "--brief", "--config", temp_dir]
@@ -62,5 +83,7 @@ def test_brief_requires_question():
 if __name__ == "__main__":
     test_brief_requests()
     test_brief_without_transcript()
+    test_reference_frame()
+    test_frame_answers_have_timestamps()
     test_brief_requires_question()
     print("All tests passed!")

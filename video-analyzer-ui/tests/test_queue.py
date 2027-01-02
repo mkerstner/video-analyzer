@@ -25,8 +25,11 @@ description = "Error reconstructing video: no model" if video == "no model" else
 if "--brief" in sys.argv and video != "no model":
     description = video + "\\n"
 pathlib.Path(output).mkdir(parents=True)
-(pathlib.Path(output) / "analysis.json").write_text(json.dumps(
-    {"video_description": {"response": description}, "arguments": sys.argv[2:]}))
+results = {"video_description": {"response": description}, "arguments": sys.argv[2:]}
+if "--brief" in sys.argv and video.startswith("Yes"):
+    (pathlib.Path(output) / "reference_frame.jpg").write_bytes(b"frame of " + video.encode())
+    results["reference_frame"] = {"file": "reference_frame.jpg", "timestamp": 3.0}
+(pathlib.Path(output) / "analysis.json").write_text(json.dumps(results))
 '''
 
 
@@ -100,6 +103,26 @@ def test_brief_answer_is_kept_with_the_job(client, queue):
     # A full description is not an answer, and neither is an error
     assert (listed[described.id]["answer"], listed[described.id]["verdict"]) == (None, None)
     assert (listed[failed.id]["answer"], listed[failed.id]["verdict"]) == (None, None)
+
+
+def test_reference_frame_of_yes_answers(client, queue):
+    yes = add(queue, "Yes, at 3 seconds.", "door.mp4", brief="on", prompt="Is there a person?")
+    no = add(queue, "No.", "car.mp4", brief="on", prompt="Is there a person?")
+    wait_for(queue, no.id, "done")
+
+    response = client.get(f"/jobs/{yes.id}/reference-frame")
+    assert (response.status_code, response.mimetype) == (200, "image/jpeg")
+    assert response.data == b"frame of Yes, at 3 seconds."
+    assert client.get(f"/jobs/{yes.id}/results").get_json()["reference_frame"]["timestamp"] == 3.0
+    assert client.get(f"/jobs/{no.id}/reference-frame").status_code == 404
+    assert client.get("/jobs/unknown/reference-frame").status_code == 404
+
+    with zipfile.ZipFile(io.BytesIO(client.get("/results.zip").data)) as archive:
+        assert sorted(archive.namelist()) == ["car.mp4.json", "door.mp4 reference frame.jpg", "door.mp4.json"]
+        assert archive.read("door.mp4 reference frame.jpg") == b"frame of Yes, at 3 seconds."
+
+    client.delete(f"/jobs/{yes.id}")
+    assert not queue.reference_frame_file(yes).exists()
 
 
 def test_restart_adds_answers_of_earlier_analyses(create_queue):

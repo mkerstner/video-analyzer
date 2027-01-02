@@ -223,6 +223,32 @@ button {
     margin: 1rem 0 0.5rem;
 }
 
+.results-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 0 1.5rem;
+}
+
+.results-description {
+    flex: 1 1 240px;
+    min-width: 0;
+}
+
+/* The frame that shows why a yes/no question was answered with yes */
+.reference-frame {
+    flex: 0 1 224px;
+    margin-top: 1rem;
+    color: var(--text-muted);
+    font-size: 0.875rem;
+}
+
+.reference-frame img {
+    display: block;
+    max-width: 100%;
+    border-radius: 4px;
+}
+
 .results-text {
     white-space: pre-wrap;
     word-break: break-word;
