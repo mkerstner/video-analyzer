@@ -103,6 +103,20 @@ class VideoAnalyzerUI:
                 return jsonify({'error': f'Could not store the video: {e.strerror}'}), 500
             return jsonify(self.describe(job)), 201
             
+        @self.app.route('/queue')
+        def get_queue():
+            return jsonify({'paused': self.queue.paused})
+            
+        @self.app.route('/queue/pause', methods=['POST'])
+        def pause_queue():
+            self.queue.pause()
+            return jsonify({'paused': self.queue.paused})
+            
+        @self.app.route('/queue/resume', methods=['POST'])
+        def resume_queue():
+            self.queue.resume()
+            return jsonify({'paused': self.queue.paused})
+            
         @self.app.route('/jobs/cancel', methods=['POST'])
         def cancel_all_jobs():
             return jsonify([self.describe(job) for job in self.queue.cancel_all()])

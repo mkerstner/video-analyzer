@@ -14,6 +14,7 @@ let selection = [];         // {file, name} chosen, but not yet added to the que
 let uploads = [];           // {file, name, options, row} waiting for or in transfer
 let uploading = false;
 let jobs = [];
+let paused = false;         // no other video is started until the queue is continued
 let jobsVersion = 0;        // changes when a job is added without asking the server for the list
 const jobRows = new Map();  // job id -> row
 
@@ -49,6 +50,7 @@ $('skip-audio').addEventListener('change', toggleAudioSettings);
 $('brief').addEventListener('change', toggleBriefAnswer);
 $('clearSelection').addEventListener('click', clearSelection);
 $('downloadAll').addEventListener('click', () => { window.location.href = '/results.zip'; });
+$('pauseQueue').addEventListener('click', () => act(`/queue/${paused ? 'resume' : 'pause'}`, 'POST'));
 $('cancelAll').addEventListener('click', cancelAll);
 $('removeFinished').addEventListener('click', removeFinished);
 window.addEventListener('beforeunload', event => {
@@ -290,10 +292,12 @@ function addJob(job) {
 async function refreshJobs() {
     const version = jobsVersion;
     try {
-        const current = await (await request('/jobs')).json();
+        const [current, queue] = await Promise.all(
+            ['/jobs', '/queue'].map(async url => (await request(url)).json()));
         // The list may have been created before the new job was added
         if (version !== jobsVersion) return refreshJobs();
         jobs = current;
+        paused = queue.paused;
         $('connectionNotice').textContent = '';
     } catch (error) {
         $('connectionNotice').textContent = 'The server cannot be reached. Trying again…';
@@ -334,7 +338,16 @@ function updateQueueSummary() {
         .filter(([, count]) => count > 0)
         .map(([label, count]) => `${count} ${label}`);
     if (uploads.length > 0) counts.push(`${uploads.length} uploading`);
+    if (paused) {
+        counts.unshift(jobs.some(job => job.status === 'running') ? 'Pausing after this video' : 'Paused');
+    }
     $('queueSummary').textContent = counts.join(', ');
+    $('queueSummary').classList.toggle('paused', paused);
+    const pauseButton = $('pauseQueue');
+    // Also offered while paused with an empty queue, as new videos would not start otherwise
+    pauseButton.hidden = !paused && uploads.length === 0 && jobs.every(isFinished);
+    pauseButton.textContent = paused ? 'Continue' : 'Pause';
+    pauseButton.className = paused ? 'primary-button' : 'secondary-button';
     $('emptyQueue').hidden = jobs.length > 0 || $('uploadList').children.length > 0;
     $('downloadAll').hidden = !jobs.some(job => job.has_results);
     $('cancelAll').hidden = uploads.length === 0 && jobs.every(isFinished);

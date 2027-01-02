@@ -193,6 +193,32 @@ def test_cancel_all_keeps_finished_jobs(client, queue):
     assert queue.get(waiting[1].id).status == "cancelled"
 
 
+def test_pause_finishes_running_job_and_survives_restart(create_queue):
+    first = create_queue()
+    first.start()
+    client = server.VideoAnalyzerUI(queue=first).app.test_client()
+    assert client.get("/queue").get_json() == {"paused": False}
+    running = add(first, "slow")
+    wait_for(first, running.id, "running")
+    assert client.post("/queue/pause").get_json() == {"paused": True}
+    waiting = add(first, "later")
+    assert first.get(running.id).status == "running", "The running video is not interrupted"
+    first.cancel(running.id)
+    retried = first.retry(wait_for(first, running.id, "cancelled").id)
+    time.sleep(0.3)
+    assert [job.status for job in (retried, waiting)] == ["waiting", "waiting"]
+    first.stop()
+
+    second = create_queue()
+    second.start()
+    assert second.paused
+    time.sleep(0.3)
+    assert second.get(waiting.id).status == "waiting"
+    client = server.VideoAnalyzerUI(queue=second).app.test_client()
+    assert client.post("/queue/resume").get_json() == {"paused": False}
+    assert wait_for(second, waiting.id, "done", "failed").status == "done"
+
+
 def test_restart_resumes_jobs(create_queue):
     first = create_queue()
     first.start()

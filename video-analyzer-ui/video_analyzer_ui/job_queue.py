@@ -67,11 +67,16 @@ class JobQueue:
 
     Every job has its own directory with the video, job.json, log.txt and a work
     directory. A job directory without job.json is an incomplete upload.
+
+    While the queue is paused, a running job is finished, but no other one is started.
+    This is kept across restarts as a file named "paused" in data_dir.
     """
 
     def __init__(self, data_dir: Path, command: Sequence[str] = ("video-analyzer",)):
         self.jobs_dir = Path(data_dir) / "jobs"
         self.jobs_dir.mkdir(parents=True, exist_ok=True)
+        self._paused_file = Path(data_dir) / "paused"
+        self._paused = self._paused_file.exists()
         self.command = list(command)
         # The command runs in the work directory of the job, so resolve this beforehand
         self.config_dir = Path("config").absolute()
@@ -141,6 +146,10 @@ class JobQueue:
         with self._changed:
             return self._jobs[job_id]
 
+    @property
+    def paused(self) -> bool:
+        return self._paused
+
     def log_file(self, job: Job) -> Path:
         return self._job_dir(job.id) / "log.txt"
 
@@ -155,6 +164,18 @@ class JobQueue:
         return sorted((self._output_dir(job) / "frames").glob("*.jpg"))
 
     # Actions
+
+    def pause(self) -> None:
+        """Do not start another job until resume() is called. A running job is finished."""
+        with self._changed:
+            self._paused_file.touch()
+            self._paused = True
+
+    def resume(self) -> None:
+        with self._changed:
+            self._paused_file.unlink(missing_ok=True)
+            self._paused = False
+            self._changed.notify_all()
 
     def add(self, name: str, options: Dict[str, str], save_video: Callable[[Path], None]) -> Job:
         """Store a video using save_video and append it to the queue."""
@@ -238,7 +259,8 @@ class JobQueue:
             with self._changed:
                 job = None
                 while not self._stopping:
-                    job = next((job for job in self.list() if job.status == WAITING), None)
+                    job = None if self._paused else next(
+                        (job for job in self.list() if job.status == WAITING), None)
                     if job:
                         break
                     self._changed.wait()

@@ -325,6 +325,10 @@ button {
     gap: 0 1rem;
 }
 
+#queueSummary.paused {
+    font-weight: 500;
+}
+
 .queue {
     list-style: none;
 }
