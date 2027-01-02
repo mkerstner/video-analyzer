@@ -9,6 +9,7 @@ const STATUS_LABELS = {
 };
 const VERDICT_LABELS = { yes: 'Yes', no: 'No' };
 const MAX_VISIBLE_MESSAGES = 3;
+const COLLAPSED_FOLDERS_KEY = 'video-analyzer-ui.collapsedFolders';
 
 // Global state
 let selection = [];         // {file, name} chosen, but not yet added to the queue
@@ -21,6 +22,8 @@ const jobRows = new Map();  // job id -> row
 const messages = new Map(); // key -> {type, text, dismissible, element}, in the order they were shown
 let allMessagesVisible = false;
 let folderHeadings = '';    // the folders of all rows, to only rebuild the headings on changes
+let jobsLoaded = false;     // the queue is known, so folders that are not in it are really gone
+const collapsedFolders = loadCollapsedFolders();
 
 // DOM Elements
 const $ = id => document.getElementById(id);
@@ -81,6 +84,25 @@ function createButton(text, onClick, className = 'secondary-button') {
 // Videos of a folder have its path in their name
 function folderOf(name) {
     return name.includes('/') ? name.slice(0, name.lastIndexOf('/')) : '';
+}
+
+// Collapsed folders are kept in the browser, so that they stay collapsed when the page is reloaded
+function loadCollapsedFolders() {
+    try {
+        const stored = JSON.parse(localStorage.getItem(COLLAPSED_FOLDERS_KEY));
+        return new Set(Array.isArray(stored) ? stored.filter(folder => typeof folder === 'string') : []);
+    } catch (error) {
+        // The storage can be unavailable or hold something else. The folders are open then.
+        return new Set();
+    }
+}
+
+function storeCollapsedFolders() {
+    try {
+        localStorage.setItem(COLLAPSED_FOLDERS_KEY, JSON.stringify([...collapsedFolders]));
+    } catch (error) {
+        // Still works for as long as the page is open
+    }
 }
 
 // Whether a video is in the folder or one of its subfolders
@@ -376,6 +398,7 @@ async function refreshJobs() {
         // The list may have been created before the new job was added
         if (version !== jobsVersion) return refreshJobs();
         jobs = current;
+        jobsLoaded = true;
         paused = queue.paused;
         clearMessage('connection');
     } catch (error) {
@@ -432,14 +455,16 @@ function renderFolderHeadings() {
     let start = 0;
     folders.forEach((folder, index) => {
         if (folder === folders[index + 1]) return;
+        const name = folders[start];
         const heading = createElement('li', 'folder-heading');
-        heading.append(
-            createElement('span', 'folder-name', folders[start] || 'Single videos'),
-            createElement('span', 'folder-count', countVideos(index - start + 1))
-        );
-        if (folders[start]) {
-            const name = folders[start];
-            const cancel = createButton('Cancel folder', () => cancelFolder(name));
+        heading.dataset.folder = name;
+        // Collapses and expands the folder. The state and the number of videos are set afterwards.
+        const toggle = createElement('button', 'folder-toggle', name || 'Single videos');
+        toggle.type = 'button';
+        toggle.addEventListener('click', () => toggleFolder(name));
+        heading.append(toggle, createElement('span', 'folder-count'));
+        if (name) {
+            const cancel = createButton('Cancel folder', () => cancelFolder(name), 'secondary-button folder-cancel');
             cancel.dataset.folder = name;
             heading.append(cancel);
         }
@@ -447,6 +472,65 @@ function renderFolderHeadings() {
         start = index + 1;
     });
     scheduleStickyLayout();
+}
+
+function toggleFolder(folder) {
+    if (!collapsedFolders.delete(folder)) collapsedFolders.add(folder);
+    storeCollapsedFolders();
+    updateFolders();
+    scheduleStickyLayout();
+}
+
+// Hides the videos of collapsed folders, and says in their headings what is not visible anymore.
+// A collapsed folder also hides the subfolders that follow it, with their headings.
+function updateFolders() {
+    const elements = [$('jobList'), $('uploadList')].flatMap(list => [...list.children]);
+    const jobsByElement = new Map(jobs.map(job => [jobRows.get(job.id)?.element, job]));
+    if (jobsLoaded) {
+        // A folder that is added again later starts open
+        const present = new Set(elements.map(element => element.dataset.folder));
+        let changed = false;
+        for (const folder of collapsedFolders) {
+            if (!present.has(folder)) changed = collapsedFolders.delete(folder);
+        }
+        if (changed) storeCollapsedFolders();
+    }
+    
+    let collapsed = null;   // the collapsed folder that hides the current elements, if there is one
+    let counts = null;      // of the heading the current videos are below
+    const summaries = [];
+    for (const element of elements) {
+        const folder = element.dataset.folder;
+        if (element.classList.contains('folder-heading')) {
+            element.hidden = collapsed !== null && inFolder(`${folder}/`, collapsed);
+            if (element.hidden) continue;
+            collapsed = collapsedFolders.has(folder) ? folder : null;
+            counts = { videos: 0, yes: 0, running: 0, failed: 0 };
+            summaries.push([element, counts, collapsed !== null]);
+        } else {
+            element.hidden = collapsed !== null;
+            if (!counts) continue;
+            const job = jobsByElement.get(element);
+            counts.videos++;
+            if (job?.verdict === 'yes') counts.yes++;
+            if (job?.status === 'running') counts.running++;
+            if (job?.status === 'failed') counts.failed++;
+        }
+    }
+    for (const [heading, { videos, yes, running, failed }, isCollapsed] of summaries) {
+        const parts = [countVideos(videos)];
+        if (isCollapsed) {
+            // What the hidden videos would show
+            if (yes) parts.push(`${yes} yes`);
+            if (running) parts.push(`${running} running`);
+            if (failed) parts.push(`${failed} failed`);
+        }
+        const text = parts.join(' · ');
+        const count = heading.querySelector('.folder-count');
+        if (count.textContent !== text) count.textContent = text;
+        heading.classList.toggle('collapsed', isCollapsed);
+        heading.querySelector('.folder-toggle').setAttribute('aria-expanded', String(!isCollapsed));
+    }
 }
 
 function unfinishedInFolder(folder) {
@@ -458,8 +542,9 @@ function unfinishedInFolder(folder) {
 
 function updateQueueSummary() {
     renderFolderHeadings();
+    updateFolders();
     // Only offered while there is something to cancel in the folder
-    for (const button of document.querySelectorAll('.folder-heading button')) {
+    for (const button of document.querySelectorAll('.folder-cancel')) {
         const unfinished = unfinishedInFolder(button.dataset.folder);
         button.hidden = unfinished.count + unfinished.uploads.length === 0;
     }
@@ -729,7 +814,7 @@ function updateStickyLayout() {
     $('queueSection').style.setProperty('--queue-bar-height', `${barHeight}px`);
     
     let headingHeight = 0;
-    for (const heading of document.querySelectorAll('.folder-heading')) {
+    for (const heading of document.querySelectorAll('.folder-heading:not([hidden])')) {
         const style = getComputedStyle(heading);
         // Not on small screens, and only while its videos are scrolled below the bar
         const stuck = style.position === 'sticky'

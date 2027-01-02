@@ -449,9 +449,48 @@ button {
     background: #e9ecef;
 }
 
-.folder-name {
+.folder-heading[hidden] {
+    display: none;
+}
+
+/* Nothing is scrolled below the heading of a collapsed folder */
+.folder-heading.collapsed {
+    position: static;
+}
+
+/* Looks like the name of the folder, with a triangle that shows whether it is open */
+.folder-toggle {
     flex: 1 1 auto;
     min-width: 0;
+    width: auto;
+    margin: 0;
+    padding: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    overflow-wrap: anywhere;
+}
+
+/* Drawn with borders, as a character would be read out as part of the name */
+.folder-toggle::before {
+    content: "";
+    display: inline-block;
+    width: 0.4em;
+    height: 0.4em;
+    margin: 0 0.7em 0.2em 0.15em;
+    border: solid var(--text-muted);
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+}
+
+.folder-toggle[aria-expanded="false"]::before {
+    margin-bottom: 0.1em;
+    transform: rotate(-45deg);
+}
+
+.folder-toggle:hover {
+    color: var(--primary-color);
 }
 
 .folder-count {
