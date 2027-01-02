@@ -49,6 +49,7 @@ $('skip-audio').addEventListener('change', toggleAudioSettings);
 $('brief').addEventListener('change', toggleBriefAnswer);
 $('clearSelection').addEventListener('click', clearSelection);
 $('downloadAll').addEventListener('click', () => { window.location.href = '/results.zip'; });
+$('cancelAll').addEventListener('click', cancelAll);
 $('removeFinished').addEventListener('click', removeFinished);
 window.addEventListener('beforeunload', event => {
     // Waiting uploads only exist in this page
@@ -336,6 +337,7 @@ function updateQueueSummary() {
     $('queueSummary').textContent = counts.join(', ');
     $('emptyQueue').hidden = jobs.length > 0 || $('uploadList').children.length > 0;
     $('downloadAll').hidden = !jobs.some(job => job.has_results);
+    $('cancelAll').hidden = uploads.length === 0 && jobs.every(isFinished);
     $('removeFinished').hidden = !jobs.some(isFinished);
 }
 
@@ -434,6 +436,14 @@ async function act(url, method) {
         alert(error.message);
     }
     await refreshJobs();
+}
+
+async function cancelAll() {
+    const count = uploads.length + jobs.filter(job => !isFinished(job)).length;
+    if (count === 0 || !confirm(`Cancel ${countVideos(count)}? Finished videos are kept.`)) return;
+    // Uploads first, so that they do not arrive as new videos afterwards
+    [...uploads].forEach(cancelUpload);
+    await act('/jobs/cancel', 'POST');
 }
 
 async function removeFinished() {

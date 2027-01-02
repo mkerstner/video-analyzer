@@ -103,6 +103,10 @@ class VideoAnalyzerUI:
                 return jsonify({'error': f'Could not store the video: {e.strerror}'}), 500
             return jsonify(self.describe(job)), 201
             
+        @self.app.route('/jobs/cancel', methods=['POST'])
+        def cancel_all_jobs():
+            return jsonify([self.describe(job) for job in self.queue.cancel_all()])
+            
         @self.app.route('/jobs/<job_id>/cancel', methods=['POST'])
         def cancel_job(job_id):
             return jsonify(self.describe(self.queue.cancel(job_id)))

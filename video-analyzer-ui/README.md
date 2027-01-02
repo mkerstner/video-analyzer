@@ -106,6 +106,7 @@ video-analyzer-ui --host 0.0.0.0 --port 5000
    - Keep the page open until the uploads are finished. The analysis itself does not need the page.
    - One video is analyzed at a time, and the queue continues if one fails
    - Waiting and running videos can be cancelled, failed and cancelled ones can be retried
+   - Cancel All cancels every video that is not finished yet, including uploads. Finished videos and their results are kept.
    - After a restart of the server, waiting videos continue and an interrupted one starts over
    - API keys are never stored, so videos waiting for an OpenAI-compatible API have to be added again after a restart
 

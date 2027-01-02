@@ -192,6 +192,17 @@ class JobQueue:
             self._terminate(process)
         return job
 
+    def cancel_all(self) -> List[Job]:
+        """Cancel all waiting and running jobs at once, so that none of them starts in between."""
+        with self._changed:
+            jobs = [job for job in self.list() if job.status in (WAITING, RUNNING)]
+            process = self._process if any(job.status == RUNNING for job in jobs) else None
+            for job in jobs:
+                self._finish(job, CANCELLED)
+        if process:
+            self._terminate(process)
+        return jobs
+
     def retry(self, job_id: str) -> Job:
         with self._changed:
             job = self._jobs[job_id]

@@ -151,6 +151,25 @@ def test_cancel_running_then_continue_and_retry(queue):
     wait_for(queue, waiting.id, "done")
 
 
+def test_cancel_all_keeps_finished_jobs(client, queue):
+    done = add(queue, "first")
+    wait_for(queue, done.id, "done")
+    running = add(queue, "slow")
+    waiting = [add(queue, "later"), add(queue, "last")]
+    wait_for(queue, running.id, "running")
+
+    cancelled = client.post("/jobs/cancel").get_json()
+    assert [job["id"] for job in cancelled] == [running.id, *(job.id for job in waiting)]
+    assert {job.status for job in queue.list()} == {"done", "cancelled"}
+    assert queue.get(done.id).status == "done"
+    assert client.post("/jobs/cancel").get_json() == []
+
+    # The queue goes on with videos that are added or retried afterwards
+    queue.retry(waiting[0].id)
+    assert wait_for(queue, waiting[0].id, "done", "failed").status == "done"
+    assert queue.get(waiting[1].id).status == "cancelled"
+
+
 def test_restart_resumes_jobs(create_queue):
     first = create_queue()
     first.start()
