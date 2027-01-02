@@ -163,19 +163,22 @@
 
             <!-- Queue Section -->
             <section class="queue-section" id="queueSection">
-                <div class="queue-header">
-                    <h2>Queue</h2>
-                    <span id="queueSummary" role="status"></span>
+                <!-- Stays at the top of the window while the queue is scrolled -->
+                <div class="queue-bar" id="queueBar">
+                    <div class="queue-header">
+                        <h2>Queue</h2>
+                        <span id="queueSummary" role="status"></span>
+                    </div>
+                    <div class="queue-actions">
+                        <button type="button" id="downloadAll" class="small-button secondary-button" hidden>Download All Results (ZIP)</button>
+                        <button type="button" id="pauseQueue" class="small-button secondary-button" hidden>Pause</button>
+                        <button type="button" id="cancelAll" class="small-button secondary-button" hidden>Cancel All</button>
+                        <button type="button" id="removeFinished" class="small-button secondary-button" hidden>Remove Finished</button>
+                    </div>
                 </div>
                 <ul class="queue" id="jobList"></ul>
                 <ul class="queue" id="uploadList"></ul>
                 <p id="emptyQueue">No videos in the queue</p>
-                <div class="output-actions">
-                    <button type="button" id="downloadAll" class="secondary-button" hidden>Download All Results (ZIP)</button>
-                    <button type="button" id="pauseQueue" class="secondary-button" hidden>Pause</button>
-                    <button type="button" id="cancelAll" class="secondary-button" hidden>Cancel All</button>
-                    <button type="button" id="removeFinished" class="secondary-button" hidden>Remove Finished</button>
-                </div>
             </section>
         </main>
     </div>

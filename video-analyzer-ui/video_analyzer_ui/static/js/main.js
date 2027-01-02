@@ -409,7 +409,7 @@ function updateQueueSummary() {
     // Also offered while paused with an empty queue, as new videos would not start otherwise
     pauseButton.hidden = !paused && uploads.length === 0 && jobs.every(isFinished);
     pauseButton.textContent = paused ? 'Continue' : 'Pause';
-    pauseButton.className = paused ? 'primary-button' : 'secondary-button';
+    pauseButton.className = `small-button ${paused ? 'primary-button' : 'secondary-button'}`;
     $('emptyQueue').hidden = jobs.length > 0 || $('uploadList').children.length > 0;
     $('downloadAll').hidden = !jobs.some(job => job.has_results);
     $('cancelAll').hidden = uploads.length === 0 && jobs.every(isFinished);
@@ -642,6 +642,11 @@ function renderResults(container, data, job) {
     );
     if (frames.length === 0) container.append(createElement('p', '', 'No frames analyzed'));
 }
+
+// Keeps rows that are scrolled to, e.g. with the Tab key, from ending up below the bar of the queue
+new ResizeObserver(([bar]) => {
+    document.documentElement.style.scrollPaddingTop = `${Math.ceil(bar.borderBoxSize[0].blockSize)}px`;
+}).observe($('queueBar'));
 
 // Initialize UI
 // Browsers may restore the checkbox when the page is reloaded

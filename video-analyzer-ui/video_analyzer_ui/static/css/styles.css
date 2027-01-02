@@ -378,6 +378,34 @@ button {
     font-size: 0.875rem;
 }
 
+/* Spans the section including its padding, so that no rows show next to it while it sticks */
+.queue-bar {
+    --section-padding: 2rem;
+    position: sticky;
+    /* Negative, so that only a part of the upper padding stays when it sticks */
+    top: calc(0.75rem - var(--section-padding));
+    z-index: 1;
+    margin: calc(-1 * var(--section-padding)) calc(-1 * var(--section-padding)) -1px;
+    padding: var(--section-padding) var(--section-padding) 0.75rem;
+    background: white;
+    border-bottom: 1px solid var(--border-color);
+    border-radius: 8px 8px 0 0;
+}
+
+.queue-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.queue-actions:has(button:not([hidden])) {
+    margin-top: 0.5rem;
+}
+
+#emptyQueue {
+    margin-top: 1rem;
+}
+
 .queue-header {
     display: flex;
     flex-wrap: wrap;
@@ -485,6 +513,10 @@ button {
 
     section {
         padding: 1.5rem;
+    }
+
+    .queue-bar {
+        --section-padding: 1.5rem;
     }
 
     .upload-area {
