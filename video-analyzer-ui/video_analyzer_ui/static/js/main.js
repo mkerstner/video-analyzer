@@ -8,6 +8,7 @@ const STATUS_LABELS = {
     cancelled: 'Cancelled'
 };
 const VERDICT_LABELS = { yes: 'Yes', no: 'No' };
+const MAX_VISIBLE_MESSAGES = 3;
 
 // Global state
 let selection = [];         // {file, name} chosen, but not yet added to the queue
@@ -17,6 +18,8 @@ let jobs = [];
 let paused = false;         // no other video is started until the queue is continued
 let jobsVersion = 0;        // changes when a job is added without asking the server for the list
 const jobRows = new Map();  // job id -> row
+const messages = new Map(); // key -> {type, text, dismissible, element}, in the order they were shown
+let allMessagesVisible = false;
 
 // DOM Elements
 const $ = id => document.getElementById(id);
@@ -87,6 +90,61 @@ async function request(url, options) {
     return response;
 }
 
+// Messages
+// Errors and warnings are shown in one place. Those about a single video of the queue
+// stay in its row, next to the button to retry it.
+function showMessage(key, type, text, dismissible = true) {
+    const known = messages.get(key);
+    if (known?.type === type && known.text === text) return;
+    // Shown again as the newest one, and announced again by screen readers
+    messages.delete(key);
+    const element = createElement('div', `message ${type}`);
+    element.setAttribute('role', type === 'error' ? 'alert' : 'status');
+    element.append(createElement('span', 'message-text', text));
+    if (dismissible) {
+        const dismiss = createButton('×', () => clearMessage(key), 'message-dismiss');
+        dismiss.setAttribute('aria-label', `Dismiss: ${text}`);
+        element.append(dismiss);
+    }
+    messages.set(key, { type, text, dismissible, element });
+    renderMessages();
+}
+
+function showError(text, key = text) {
+    showMessage(key, 'error', text);
+}
+
+function clearMessage(key) {
+    if (messages.delete(key)) renderMessages();
+}
+
+function renderMessages() {
+    const area = $('messages');
+    // Ongoing problems first, as they go away by themselves, then the newest
+    const ordered = [...messages.values()].reverse().sort((a, b) => a.dismissible - b.dismissible);
+    const hiddenCount = Math.max(0, ordered.length - MAX_VISIBLE_MESSAGES);
+    if (hiddenCount === 0) allMessagesVisible = false;
+    const visible = allMessagesVisible ? ordered : ordered.slice(0, MAX_VISIBLE_MESSAGES);
+    const elements = visible.map(message => message.element);
+    if (hiddenCount > 0) {
+        const toggle = createButton(allMessagesVisible ? 'Show fewer' : `${hiddenCount} more`, () => {
+            allMessagesVisible = !allMessagesVisible;
+            renderMessages();
+            area.querySelector('.message-toggle')?.focus();
+        }, 'message-toggle');
+        toggle.setAttribute('aria-expanded', String(allMessagesVisible));
+        elements.push(toggle);
+    }
+    // Keeps the elements that stay, so that screen readers only announce new messages
+    const current = [...area.children];
+    if (current.length !== elements.length || current.some((element, index) => element !== elements[index])) {
+        const hadFocus = area.contains(document.activeElement);
+        area.replaceChildren(...elements);
+        if (hadFocus) area.querySelector('button')?.focus();
+    }
+    area.hidden = elements.length === 0;
+}
+
 // File Selection
 async function handleDrop(event) {
     event.preventDefault();
@@ -102,7 +160,7 @@ async function handleDrop(event) {
         }
         selectFiles(files);
     } catch (error) {
-        alert(`Error reading files: ${error.message}`);
+        showError(`Could not read the dropped files: ${error.message}`);
     }
 }
 
@@ -131,15 +189,17 @@ function selectFiles(files) {
     selection.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
     
     const more = skipped.length > 5 ? ` and ${skipped.length - 5} more` : '';
-    $('skippedFiles').textContent = skipped.length > 0
-        ? `Skipped, not a supported video: ${skipped.slice(0, 5).join(', ')}${more}`
-        : '';
+    if (skipped.length > 0) {
+        showMessage('skipped', 'warning', `Skipped, not a supported video: ${skipped.slice(0, 5).join(', ')}${more}`);
+    } else {
+        clearMessage('skipped');
+    }
     renderSelection();
 }
 
 function clearSelection() {
     selection = [];
-    $('skippedFiles').textContent = '';
+    clearMessage('skipped');
     renderSelection();
 }
 
@@ -298,9 +358,9 @@ async function refreshJobs() {
         if (version !== jobsVersion) return refreshJobs();
         jobs = current;
         paused = queue.paused;
-        $('connectionNotice').textContent = '';
+        clearMessage('connection');
     } catch (error) {
-        $('connectionNotice').textContent = 'The server cannot be reached. Trying again…';
+        showMessage('connection', 'error', 'The server cannot be reached. Trying again…', false);
         return;
     }
     renderJobs();
@@ -310,6 +370,8 @@ function renderJobs() {
     const ids = new Set(jobs.map(job => job.id));
     for (const [id, row] of jobRows) {
         if (!ids.has(id)) {
+            clearMessage(`log ${id}`);
+            clearMessage(`results ${id}`);
             row.element.remove();
             jobRows.delete(id);
         }
@@ -431,25 +493,32 @@ function createJobActions(row, job) {
         buttons.push(createButton('Download', () => { window.location.href = `${url}/results?download`; }));
     }
     if (['failed', 'cancelled'].includes(job.status)) {
-        buttons.push(createButton('Retry', () => act(`${url}/retry`, 'POST')));
+        buttons.push(createButton('Retry', () => act(`${url}/retry`, 'POST', job.name)));
     }
     if (isFinished(job)) {
         buttons.push(createButton('Remove', () => {
-            if (confirm(`Remove "${job.name}" and its results?`)) act(url, 'DELETE');
+            if (confirm(`Remove "${job.name}" and its results?`)) act(url, 'DELETE', job.name);
         }));
     } else {
-        buttons.push(createButton('Cancel', () => act(`${url}/cancel`, 'POST')));
+        buttons.push(createButton('Cancel', () => act(`${url}/cancel`, 'POST', job.name)));
     }
     return buttons;
 }
 
-async function act(url, method) {
+// The name says which video an error is about, as the message is not shown in its row
+async function act(url, method, name = '') {
     try {
         await request(url, { method });
     } catch (error) {
-        alert(error.message);
+        showError(describeError(error, name));
     }
     await refreshJobs();
+}
+
+function describeError(error, name = '') {
+    // Requests that do not reach the server are already covered by the message on the connection
+    const text = error instanceof TypeError ? 'The server could not be reached' : error.message;
+    return name ? `${name}: ${text}` : text;
 }
 
 async function cancelAll() {
@@ -463,10 +532,11 @@ async function cancelAll() {
 async function removeFinished() {
     const finished = jobs.filter(isFinished);
     if (!confirm(`Remove ${countVideos(finished.length)} and all their results?`)) return;
+    let current;
     try {
-        for (const job of finished) await request(`/jobs/${job.id}`, { method: 'DELETE' });
+        for (current of finished) await request(`/jobs/${current.id}`, { method: 'DELETE' });
     } catch (error) {
-        alert(error.message);
+        showError(describeError(error, current.name));
     }
     await refreshJobs();
 }
@@ -488,8 +558,10 @@ async function updateLog(row) {
             if (atEnd) box.scrollTop = box.scrollHeight;
             hasMore = text !== '';
         }
+        clearMessage(`log ${row.id}`);
     } catch (error) {
-        console.error('Log error:', error);
+        // Tried again with the next update
+        showRowError(row, 'log', error);
     } finally {
         row.loadingLog = false;
     }
@@ -504,11 +576,20 @@ async function updateResults(row, job) {
     try {
         const data = await (await request(`/jobs/${job.id}/results`)).json();
         if (row.resultsVersion === version) renderResults(row.results, data, job);
+        clearMessage(`results ${row.id}`);
     } catch (error) {
         // Try again with the next update
         row.resultsVersion = undefined;
-        console.error('Results error:', error);
+        showRowError(row, 'results', error);
     }
+}
+
+function showRowError(row, what, error) {
+    // Without a connection, there is already a message and everything fails
+    if (messages.has('connection') || error instanceof TypeError) return;
+    const job = jobs.find(other => other.id === row.id);
+    // A removed video has nothing to load anymore
+    if (job) showError(`${job.name}: Could not load the ${what} (${error.message})`, `${what} ${row.id}`);
 }
 
 function formatTimestamp(seconds) {

@@ -214,6 +214,67 @@ button {
     word-break: break-word;
 }
 
+/* Messages */
+.messages {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.5rem;
+    margin-bottom: 2rem;
+}
+
+.messages[hidden] {
+    display: none;
+}
+
+.message {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+    align-self: stretch;
+    border-radius: 8px;
+    padding: 0.75rem 1rem;
+    overflow-wrap: anywhere;
+}
+
+.message.error {
+    background-color: #f8d7da;
+    color: #721c24;
+}
+
+.message.warning {
+    background-color: #fff3cd;
+    color: #664d03;
+}
+
+.message-text {
+    flex: 1;
+    min-width: 0;
+}
+
+.messages .message-dismiss {
+    flex: none;
+    background: none;
+    color: inherit;
+    font-size: 1.25rem;
+    line-height: 1;
+    padding: 0 0.25rem;
+}
+
+.messages .message-dismiss:hover {
+    background-color: rgba(0, 0, 0, 0.1);
+}
+
+.messages .message-toggle {
+    background: none;
+    color: var(--primary-color);
+    padding: 0;
+}
+
+.messages .message-toggle:hover {
+    text-decoration: underline;
+}
+
 /* Results */
 .results {
     margin-top: 1.5rem;

@@ -30,8 +30,10 @@
                         <p class="upload-formats">Supported formats: MP4, AVI, MOV, MKV</p>
                     </div>
                 </div>
-                <p class="results-notice" id="skippedFiles" role="status"></p>
             </section>
+
+            <!-- Errors and warnings that do not belong to a single video in the queue -->
+            <div class="messages" id="messages" aria-label="Messages" hidden></div>
 
             <!-- Configuration Section -->
             <section class="config-section" id="configSection" style="display: none;">
@@ -165,7 +167,6 @@
                     <h2>Queue</h2>
                     <span id="queueSummary" role="status"></span>
                 </div>
-                <p class="results-notice" id="connectionNotice" role="alert"></p>
                 <ul class="queue" id="jobList"></ul>
                 <ul class="queue" id="uploadList"></ul>
                 <p id="emptyQueue">No videos in the queue</p>
