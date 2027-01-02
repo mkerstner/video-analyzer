@@ -20,6 +20,7 @@ let jobsVersion = 0;        // changes when a job is added without asking the se
 const jobRows = new Map();  // job id -> row
 const messages = new Map(); // key -> {type, text, dismissible, element}, in the order they were shown
 let allMessagesVisible = false;
+let folderHeadings = '';    // the folders of all rows, to only rebuild the headings on changes
 
 // DOM Elements
 const $ = id => document.getElementById(id);
@@ -75,6 +76,19 @@ function createButton(text, onClick, className = 'secondary-button') {
     button.type = 'button';
     button.addEventListener('click', onClick);
     return button;
+}
+
+// Videos of a folder have its path in their name
+function folderOf(name) {
+    return name.includes('/') ? name.slice(0, name.lastIndexOf('/')) : '';
+}
+
+// The folder is left out of the name, as it is shown in a heading above the videos
+function createJobName(name) {
+    const folder = folderOf(name);
+    const element = createElement('span', 'job-name', folder ? name.slice(folder.length + 1) : name);
+    if (folder) element.title = name;
+    return element;
 }
 
 function countVideos(count) {
@@ -258,8 +272,8 @@ function addToQueue(event) {
         upload.actions.append(createButton('Cancel', () => cancelUpload(upload)));
         const header = createElement('div', 'job-header');
         // The empty verdict keeps the names aligned with those of the analyzed videos
-        header.append(createElement('span', 'job-verdict'), createElement('span', 'job-name', name),
-            upload.status, upload.actions);
+        header.append(createElement('span', 'job-verdict'), createJobName(name), upload.status, upload.actions);
+        upload.row.dataset.folder = folderOf(name);
         upload.row.append(header);
         $('uploadList').append(upload.row);
         uploads.push(upload);
@@ -367,6 +381,8 @@ async function refreshJobs() {
 }
 
 function renderJobs() {
+    // Without the headings of folders. Changes along with the list.
+    const jobElements = $('jobList').getElementsByClassName('job');
     const ids = new Set(jobs.map(job => job.id));
     for (const [id, row] of jobRows) {
         if (!ids.has(id)) {
@@ -381,7 +397,7 @@ function renderJobs() {
         const row = jobRows.get(job.id);
         updateJobRow(row, job);
         // Moving an element resets its scroll position, so only do it if needed
-        const current = $('jobList').children[index];
+        const current = jobElements[index];
         if (current !== row.element) $('jobList').insertBefore(row.element, current || null);
     });
     // Only takes up space if there is an answer to a yes/no question
@@ -394,7 +410,35 @@ async function poll() {
     setTimeout(poll, POLL_INTERVAL_MS);
 }
 
+// A heading wherever the folder changes, over the analyzed videos and the uploads. The order of the
+// queue is kept, so a folder has several headings if other videos are in between.
+function renderFolderHeadings() {
+    const lists = [$('jobList'), $('uploadList')].map(list => [...list.getElementsByClassName('job')]);
+    const rows = lists.flat();
+    const folders = rows.map(row => row.dataset.folder);
+    // Per list, as an uploaded video moves to the other list and the heading has to follow
+    const current = JSON.stringify(lists.map(list => list.map(row => row.dataset.folder)));
+    if (folderHeadings === current) return;
+    folderHeadings = current;
+    
+    document.querySelectorAll('.folder-heading').forEach(heading => heading.remove());
+    // A queue of single videos needs no headings
+    if (!folders.some(Boolean)) return;
+    let start = 0;
+    folders.forEach((folder, index) => {
+        if (folder === folders[index + 1]) return;
+        const heading = createElement('li', 'folder-heading');
+        heading.append(
+            createElement('span', 'folder-name', folders[start] || 'Single videos'),
+            createElement('span', 'folder-count', countVideos(index - start + 1))
+        );
+        rows[start].before(heading);
+        start = index + 1;
+    });
+}
+
 function updateQueueSummary() {
+    renderFolderHeadings();
     const counts = ['done', 'failed', 'cancelled', 'running', 'waiting']
         .map(status => [STATUS_LABELS[status].toLowerCase(), jobs.filter(job => job.status === status).length])
         .filter(([, count]) => count > 0)
@@ -443,7 +487,8 @@ function createJobRow(job) {
     
     const header = createElement('div', 'job-header');
     const title = createElement('div', 'job-title');
-    title.append(createElement('span', 'job-name', job.name), row.answer);
+    title.append(createJobName(job.name), row.answer);
+    row.element.dataset.folder = folderOf(job.name);
     header.append(row.verdict, title, row.status, row.actions);
     row.element.append(header, row.error, row.details);
     return row;
