@@ -93,7 +93,7 @@ video-analyzer-ui --host 0.0.0.0 --port 5000
 1. Select Videos:
    - Choose or drop multiple videos or folders, including their subfolders
    - Files that are not supported videos are skipped
-   - In the queue, the videos of a folder are listed below a heading with its path
+   - In the queue, the videos of a folder are listed below a heading with its path. On wide screens, the heading stays visible while scrolling through the videos of the folder.
    - Warnings and errors, such as skipped files or a server that cannot be reached, are shown below the upload area. Errors of a single video are shown in its row of the queue.
 
 2. Configure Analysis:

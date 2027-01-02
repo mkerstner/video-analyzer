@@ -435,6 +435,7 @@ function renderFolderHeadings() {
         rows[start].before(heading);
         start = index + 1;
     });
+    scheduleStickyLayout();
 }
 
 function updateQueueSummary() {
@@ -688,10 +689,39 @@ function renderResults(container, data, job) {
     if (frames.length === 0) container.append(createElement('p', '', 'No frames analyzed'));
 }
 
-// Keeps rows that are scrolled to, e.g. with the Tab key, from ending up below the bar of the queue
-new ResizeObserver(([bar]) => {
-    document.documentElement.style.scrollPaddingTop = `${Math.ceil(bar.borderBoxSize[0].blockSize)}px`;
-}).observe($('queueBar'));
+// Sticky bar of the queue, and the headings of folders below it
+function updateStickyLayout() {
+    const bar = $('queueBar');
+    // The part of the bar that stays visible while it sticks
+    const barHeight = Math.max(0, bar.offsetHeight + parseFloat(getComputedStyle(bar).top));
+    $('queueSection').style.setProperty('--queue-bar-height', `${barHeight}px`);
+    
+    let headingHeight = 0;
+    for (const heading of document.querySelectorAll('.folder-heading')) {
+        const style = getComputedStyle(heading);
+        // Not on small screens, and only while its videos are scrolled below the bar
+        const stuck = style.position === 'sticky'
+            && heading.getBoundingClientRect().top <= parseFloat(style.top) + 1
+            && heading.parentElement.getBoundingClientRect().bottom > barHeight;
+        heading.classList.toggle('stuck', stuck);
+        if (style.position === 'sticky') headingHeight = heading.offsetHeight + parseFloat(style.top) - barHeight;
+    }
+    // Keeps rows that are scrolled to, e.g. with the Tab key, from ending up below the bar
+    document.documentElement.style.scrollPaddingTop = `${Math.ceil(bar.offsetHeight + Math.max(0, headingHeight))}px`;
+}
+
+let stickyLayoutPending = false;
+function scheduleStickyLayout() {
+    if (stickyLayoutPending) return;
+    stickyLayoutPending = true;
+    requestAnimationFrame(() => {
+        stickyLayoutPending = false;
+        updateStickyLayout();
+    });
+}
+window.addEventListener('scroll', scheduleStickyLayout, { passive: true });
+window.addEventListener('resize', scheduleStickyLayout);
+new ResizeObserver(scheduleStickyLayout).observe($('queueBar'));
 
 // Initialize UI
 // Browsers may restore the checkbox when the page is reloaded

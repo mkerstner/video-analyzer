@@ -379,12 +379,15 @@ button {
 }
 
 /* Spans the section including its padding, so that no rows show next to it while it sticks */
-.queue-bar {
+.queue-section {
     --section-padding: 2rem;
+}
+
+.queue-bar {
     position: sticky;
     /* Negative, so that only a part of the upper padding stays when it sticks */
     top: calc(0.75rem - var(--section-padding));
-    z-index: 1;
+    z-index: 2;
     margin: calc(-1 * var(--section-padding)) calc(-1 * var(--section-padding)) -1px;
     padding: var(--section-padding) var(--section-padding) 0.75rem;
     background: white;
@@ -428,9 +431,22 @@ button {
     justify-content: space-between;
     align-items: baseline;
     gap: 0 1rem;
-    padding: 1.5rem 0 0.5rem;
     font-weight: 600;
     overflow-wrap: anywhere;
+    /* Stays below the bar of the queue while its videos are scrolled. The bar covers the space
+       above the text then. Like the bar, it spans the section including its padding. */
+    --hidden-padding: 1.25rem;
+    position: sticky;
+    top: calc(var(--queue-bar-height, 0px) - var(--hidden-padding));
+    z-index: 1;
+    margin: 0 calc(-1 * var(--section-padding));
+    padding: calc(var(--hidden-padding) + 0.25rem) var(--section-padding) 0.5rem;
+    background: white;
+}
+
+/* Set while it sticks. Only the color, as a change of its size would move the videos. */
+.folder-heading.stuck {
+    background: #e9ecef;
 }
 
 .folder-count {
@@ -532,8 +548,13 @@ button {
         padding: 1.5rem;
     }
 
-    .queue-bar {
+    .queue-section {
         --section-padding: 1.5rem;
+    }
+
+    /* The bar of the queue already takes up much of a small screen */
+    .folder-heading {
+        position: static;
     }
 
     .upload-area {
